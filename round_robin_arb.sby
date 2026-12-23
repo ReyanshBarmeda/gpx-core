@@ -1,0 +1,15 @@
+[options]
+mode prove
+depth 12
+
+[engines]
+smtbmc
+
+[script]
+read_verilog -formal -sv round_robin_arb.sv
+read_verilog -formal -sv round_robin_arb_fv.sv
+prep -top round_robin_arb_fv
+
+[files]
+rtl/common/round_robin_arb.sv
+tb/formal/round_robin_arb_fv.sv

@@ -1,0 +1,15 @@
+[options]
+mode prove
+depth 20
+
+[engines]
+smtbmc
+
+[script]
+read_verilog -formal -sv fifo_sync.sv
+read_verilog -formal -sv fifo_sync_fv.sv
+prep -top fifo_sync_fv
+
+[files]
+rtl/common/fifo_sync.sv
+tb/formal/fifo_sync_fv.sv

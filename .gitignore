@@ -1,0 +1,9 @@
+host/build/
+host/tests/*.exe
+tb/cocotb/sim_build/
+tb/cocotb/__pycache__/
+__pycache__/
+*.o
+*.pdb
+*.vcd
+results.xml

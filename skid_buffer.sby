@@ -1,0 +1,15 @@
+[options]
+mode prove
+depth 10
+
+[engines]
+smtbmc
+
+[script]
+read_verilog -formal -sv skid_buffer.sv
+read_verilog -formal -sv skid_buffer_fv.sv
+prep -top skid_buffer_fv
+
+[files]
+rtl/common/skid_buffer.sv
+tb/formal/skid_buffer_fv.sv

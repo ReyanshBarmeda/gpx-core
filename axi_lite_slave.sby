@@ -1,0 +1,15 @@
+[options]
+mode prove
+depth 20
+
+[engines]
+smtbmc
+
+[script]
+read_verilog -formal -sv axi_lite_slave.sv
+read_verilog -formal -sv axi_lite_fv.sv
+prep -top axi_lite_fv
+
+[files]
+rtl/axi/axi_lite_slave.sv
+tb/formal/axi_lite_fv.sv

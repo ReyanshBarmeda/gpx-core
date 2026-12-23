@@ -1,3 +1,5 @@
+# Short aliases for the CI scripts.
+
 lint:
 	bash ci/lint.sh
 

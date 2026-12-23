@@ -1,3 +1,5 @@
+# GitHub Actions: lint, cocotb simulation, host build/tests, and formal.
+
 name: ci
 
 on:

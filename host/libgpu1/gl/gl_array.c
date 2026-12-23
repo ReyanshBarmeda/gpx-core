@@ -1,3 +1,7 @@
+// Client vertex array support. Reads host arrays, converts vertex
+// attributes to the GPU array layout, stages them in VBO memory, and
+// emits draws for glDrawArrays/glDrawElements.
+
 #include "gpu_gl.h"
 
 #include <string.h>
@@ -393,6 +397,8 @@ static void draw_indices(GLenum mode, const unsigned *src, unsigned n)
   if (n == 0u) {
     return;
   }
+  // Expand strips/fans/quads through the same helper as immediate mode so
+  // both paths emit the same triangle list.
   total = expand_prim(mode, src, n, idx, GPU_IMM_MAX_OUT, &prim);
   if (total == 0u) {
     return;

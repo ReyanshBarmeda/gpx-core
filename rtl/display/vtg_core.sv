@@ -1,5 +1,8 @@
 `timescale 1ns/1ps
 
+// Video timing generator. Drives hsync/vsync/data-enable and active
+// pixel coordinates; line_start marks the beginning of each line.
+
 `default_nettype none
 
 module vtg_core #(

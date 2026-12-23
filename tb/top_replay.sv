@@ -1,5 +1,9 @@
 `timescale 1ns/1ps
 
+// Replay wrapper around top_gpu with the video timing scaled to the
+// synthetic scene resolution. Tests preload the packet stream and read
+// the framebuffer through the RAM init/observe ports.
+
 `default_nettype none
 
 module top_replay #(

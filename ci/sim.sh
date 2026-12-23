@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Builds the synthetic scene, then runs every cocotb entry in tests.txt.
 set -euo pipefail
 
 cd tb/cocotb

@@ -1,5 +1,9 @@
 `timescale 1ns/1ps
 
+// Framebuffer scanout. Prefetches scanlines into a line buffer using
+// the AXI read port and streams pixels alongside the VTG. Latches the
+// scan base at line 0 so present swaps happen on frame boundaries.
+
 `default_nettype none
 
 module scanout #(
@@ -147,6 +151,7 @@ module scanout #(
           held_ok[1] <= 1'b0;
         end
       end else if (v_line_start && v_de) begin
+        // Prefetch one line ahead, wrapping back to line 0 at end of frame.
         req_line <= (v_y + 12'd1 == 12'(V_ACTIVE)) ? 12'd0 : v_y + 12'd1;
         req_set  <= 1'b1;
       end
@@ -155,6 +160,8 @@ module scanout #(
         ST_IDLE: begin
           if (req_set && i_enable) begin
             fetch_line <= req_line;
+            // Line 0 takes the current scan base and latches it for the rest
+            // of the frame, so a present mid-frame cannot tear the image.
             fetch_addr <= ((req_line == 12'd0) ? i_fb_base : base_q) +
                           ADDR_W'(req_line * i_fb_stride);
             if (req_line == 12'd0) begin

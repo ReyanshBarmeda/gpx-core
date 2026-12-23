@@ -1,3 +1,5 @@
+// GLX stub entry points used when libGL is built as libGL.so.1.
+
 #ifndef GPU_GLX_H
 #define GPU_GLX_H
 

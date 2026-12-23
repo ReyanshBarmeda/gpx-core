@@ -1,3 +1,7 @@
+// Host mirror of the CSR offsets, packet opcodes, state fields,
+// texture formats, sampler encoding, and attribute ids defined in
+// rtl/common/gpu_pkg.sv. ci/regmap.py and ci/pktmap.py enforce parity.
+
 #ifndef GPU1_REGS_H
 #define GPU1_REGS_H
 

@@ -1,5 +1,8 @@
 `timescale 1ns/1ps
 
+// Formal harness for fifo_sync: checks ordering, count bounds, and
+// full/empty flags.
+
 `default_nettype none
 
 module fifo_sync_fv #(

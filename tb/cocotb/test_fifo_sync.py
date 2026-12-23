@@ -1,3 +1,5 @@
+# Cocotb tests for fifo_sync.
+
 import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import RisingEdge, Timer

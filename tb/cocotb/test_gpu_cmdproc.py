@@ -1,3 +1,5 @@
+# Cocotb tests for command parsing, state/texdef tables, VBO writes, faults, and draw/clear ordering.
+
 import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import RisingEdge, Timer

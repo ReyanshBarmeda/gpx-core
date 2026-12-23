@@ -1,3 +1,5 @@
+# Cocotb tests for command-driven engine execution through gpu_top.
+
 import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import RisingEdge, Timer

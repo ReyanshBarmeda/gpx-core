@@ -1,5 +1,7 @@
 `timescale 1ns/1ps
 
+// Cocotb test harness for gpu_read_mux and gpu_write_mux.
+
 `default_nettype none
 
 module top_mux (

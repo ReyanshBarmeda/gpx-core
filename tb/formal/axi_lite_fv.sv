@@ -1,5 +1,8 @@
 `timescale 1ns/1ps
 
+// Formal harness for axi_lite_slave: checks write/read handshake
+// stability and byte-strobe behavior against a reference register.
+
 `default_nettype none
 
 module axi_lite_fv #(

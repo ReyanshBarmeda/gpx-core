@@ -1,3 +1,5 @@
+# Cocotb makefile fragment; top/module/sources come from tests.txt.
+
 SIM ?= verilator
 TOPLEVEL_LANG ?= verilog
 

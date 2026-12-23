@@ -1,3 +1,5 @@
+# Cocotb tests for round_robin_arb.
+
 import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import RisingEdge, Timer

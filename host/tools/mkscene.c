@@ -1,3 +1,6 @@
+// Generates the synthetic benchmark scene stream through the real
+// shim (no hand-built packets) into host/build/scene.bin.
+
 #include "../libgpu1/gl/gpu_gl.h"
 
 #include <stdio.h>

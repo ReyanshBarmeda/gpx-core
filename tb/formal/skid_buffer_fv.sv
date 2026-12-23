@@ -1,5 +1,8 @@
 `timescale 1ns/1ps
 
+// Formal harness for skid_buffer: checks data preservation and
+// ready/valid protocol stability.
+
 `default_nettype none
 
 module skid_buffer_fv #(

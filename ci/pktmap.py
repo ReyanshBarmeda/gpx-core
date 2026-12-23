@@ -1,3 +1,6 @@
+# Checks packet opcodes, packet word counts, and shared GPU constants
+# between gpu_pkg.sv and gpu_regs.h.
+
 import re
 import sys
 from pathlib import Path

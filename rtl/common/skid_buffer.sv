@@ -1,5 +1,7 @@
 `timescale 1ns/1ps
 
+// Single-entry ready/valid skid buffer for timing isolation.
+
 `default_nettype none
 
 module skid_buffer #(

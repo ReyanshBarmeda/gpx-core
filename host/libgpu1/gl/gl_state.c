@@ -1,3 +1,6 @@
+// Shim state defaults, matrix stack operations, and state packet emit
+// helpers.
+
 #include "gpu_gl.h"
 
 #include <string.h>
@@ -222,6 +225,8 @@ void gpu_state_enable(GLenum cap, int on)
 void gpu_emit_pending(void)
 {
   gpu_state *s = &g_gpu_state;
+  // Flush dirty matrices, texture bindings, and state before any draw or
+  // present so the command stream sees one consistent snapshot.
   if (s->mat_dirty & 1u) {
     float mvp[16];
     gpu_mat_mvp(mvp);

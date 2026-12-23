@@ -1,5 +1,8 @@
 `timescale 1ns/1ps
 
+// Combinational float32 to signed Q16.16 converter with saturation
+// and round-to-nearest. Used for vertex and state values entering RTL.
+
 `default_nettype none
 
 module gpu_f2q (

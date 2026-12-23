@@ -1,5 +1,8 @@
 `timescale 1ns/1ps
 
+// Small synchronous FIFO with flush and occupancy count.
+// Used to stage VBO writes between cmdproc parsing and the write mux.
+
 `default_nettype none
 
 module fifo_sync #(

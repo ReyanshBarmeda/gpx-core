@@ -1,3 +1,5 @@
+# Cocotb tests for scanout line fetches, base latching, and underrun reporting.
+
 import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import RisingEdge, Timer

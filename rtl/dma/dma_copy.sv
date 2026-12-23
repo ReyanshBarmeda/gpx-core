@@ -1,5 +1,9 @@
 `timescale 1ns/1ps
 
+// Memory-to-memory DMA mover over AXI4 bursts. Splits the requested
+// length into bursts, handles unaligned starts, and pulses done after
+// the final write response.
+
 `default_nettype none
 
 module dma_copy #(
@@ -85,6 +89,8 @@ module dma_copy #(
     end else begin
       case (state_q)
         ST_IDLE: begin
+          // Length must be a multiple of the 64-bit bus width; each pass moves
+          // one beat, read then write.
           if (i_start && (i_len != 0) && (i_len[2:0] == 3'b000)) begin
             src_q   <= i_src;
             dst_q   <= i_dst;

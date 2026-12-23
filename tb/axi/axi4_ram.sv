@@ -1,5 +1,7 @@
 `timescale 1ns/1ps
 
+// Behavioral AXI4 RAM with init and observation ports for cocotb tests.
+
 `default_nettype none
 
 module axi4_ram #(

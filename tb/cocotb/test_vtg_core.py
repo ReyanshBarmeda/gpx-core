@@ -1,3 +1,5 @@
+# Cocotb tests for vtg_core timing and coordinates.
+
 import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import FallingEdge, RisingEdge, Timer

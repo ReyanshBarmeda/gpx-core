@@ -1,3 +1,5 @@
+# Host shim build: test binary, shared libGL, and scene generator.
+
 CC ?= cc
 CFLAGS ?= -std=c11 -O2 -Wall -Wextra -Werror -Wno-unused-parameter
 LDLIBS ?= -lm

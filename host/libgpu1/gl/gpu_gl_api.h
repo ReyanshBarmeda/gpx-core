@@ -1,3 +1,5 @@
+// GL entry points exported by the shim.
+
 #ifndef GPU_GL_API_H
 #define GPU_GL_API_H
 

@@ -1,3 +1,5 @@
+# Cocotb tests for skid_buffer.
+
 import random
 
 import cocotb

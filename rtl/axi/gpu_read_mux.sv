@@ -1,5 +1,8 @@
 `timescale 1ns/1ps
 
+// Two-master AXI read mux. Grants one requester when idle and holds
+// the grant until the last R beat so separate AR bursts never mix.
+
 `default_nettype none
 
 module gpu_read_mux #(
@@ -48,6 +51,7 @@ module gpu_read_mux #(
 
   assign req0   = a0_arvalid;
   assign req1   = a1_arvalid;
+  // Hold the selected master through rlast so burst beats never cross.
   assign chosen = busy_q ? sel_q : (req0 ? 1'b0 : (req1 ? 1'b1 : sel_q));
 
   assign ar_araddr  = chosen ? a1_araddr : a0_araddr;

@@ -1,5 +1,7 @@
 `timescale 1ns/1ps
 
+// Cocotb test harness for gpu_clear with a behavioral AXI RAM.
+
 `default_nettype none
 
 module top_clear (

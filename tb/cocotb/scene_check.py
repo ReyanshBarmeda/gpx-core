@@ -1,3 +1,6 @@
+# Checks the synthetic benchmark frame against fixed color and region
+# predicates. Also runs offline on a PPM: python scene_check.py file.ppm
+
 import hashlib
 import sys
 from pathlib import Path

@@ -1,5 +1,11 @@
 `timescale 1ns/1ps
 
+// Fixed-function triangle rasterizer. Loads the per-draw state block,
+// transforms three vertices to window space, interpolates ten
+// attributes (z, RGBA, uv0, fog, uv1), samples up to two texture
+// units with env modes, mixes fog, then runs alpha, stencil, depth,
+// and blend before writing color and packed depth/stencil words.
+
 `default_nettype none
 
 module gpu_raster #(
@@ -233,6 +239,8 @@ module gpu_raster #(
 
   logic signed [31:0] vx_q [0:2];
   logic signed [31:0] vy_q [0:2];
+  // Three vertices, ten Q16.16 attributes each:
+  // z, r, g, b, a, u0, v0, fog, u1, v1.
   logic signed [31:0] vatt_q [0:29];
   logic [2:0]  vbad_q;
 
@@ -726,7 +734,8 @@ module gpu_raster #(
     add8 = (s >= 9'd255) ? 8'hFF : s[7:0];
   endfunction
 
-  function automatic logic [31:0] env_apply(    input logic [31:0] mode,
+  function automatic logic [31:0] env_apply(
+    input logic [31:0] mode,
     input logic [31:0] c,
     input logic [31:0] t,
     input logic [23:0] ec
@@ -978,6 +987,9 @@ module gpu_raster #(
     txaddr1_c = tex1_base_q + 32'((64'(ti_v) * 64'(tex1_w_q) + 64'(ti_u)) << 2);
   end
 
+  // Texture units run in order over the interpolated color, then fog is mixed
+  // in before alpha test. fetch1_q says the texel now in rd_buf_q belongs to
+  // unit 1; tex0_q holds unit 0's sample while unit 1 is being fetched.
   always_comb begin
     logic [31:0] prev;
     if (txaddr_q) begin
@@ -1774,6 +1786,8 @@ module gpu_raster #(
           state_q  <= S_VREQ;
         end
       end else if (state_q == S_SETUP) begin
+        // Two metadata lookups share the texture port: phase 0 asks for
+        // unit 0, phase 1 for unit 1, then the edge setup starts.
         if (cull_kill_c) begin
           setup_phase_q <= 1'b0;
           state_q <= S_TRIEND;
@@ -1860,6 +1874,7 @@ module gpu_raster #(
         pcolor_q <= fog_on_c ?
                     fog_mix(scan_col_c, fog_col_c, sat32(acur_q[7])) :
                     scan_col_c;
+        // Window y is bottom-up; framebuffer rows are top-down.
         zaddr_q <= i_z_base + (32'(FRAME_H - 1) - py_q) * i_fb_stride + (px_q << 2);
         caddr_q <= i_fb_base + (32'(FRAME_H - 1) - py_q) * i_fb_stride + (px_q << 2);
         fetch1_q <= 1'b0;

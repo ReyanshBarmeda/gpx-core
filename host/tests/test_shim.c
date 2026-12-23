@@ -1,3 +1,6 @@
+// Host-side unit tests for the shim: packet framing, state emission,
+// matrix math, textures, arrays, stencil, clear, and present/fence.
+
 #include "../libgpu1/gl/gpu_gl.h"
 
 #ifdef __linux__

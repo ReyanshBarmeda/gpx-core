@@ -1,3 +1,5 @@
+// Minimal GL 1.5 fixed-function types and enum values used by the shim.
+
 #ifndef GPU_GL_TYPES_H
 #define GPU_GL_TYPES_H
 

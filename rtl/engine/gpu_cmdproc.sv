@@ -1,5 +1,9 @@
 `timescale 1ns/1ps
 
+// Command ring processor. Parses packet headers and bodies, keeps the
+// shadow state RAM and texture metadata table, stages VBO writes,
+// and issues draws, clears, presents, and fences in order.
+
 `default_nettype none
 
 module gpu_cmdproc #(
@@ -287,6 +291,8 @@ module gpu_cmdproc #(
   logic draw_start_c;
   logic clear_start_c;
 
+  // Clears are drained before any queued draw. Once a clear is handed off,
+  // clear_active_q keeps draws back until the clear engine reports done.
   assign o_clear      = clear_pending_q && writes_idle && !clear_active_q &&
                         (inflight_q == 8'd0);
   assign clear_start_c = o_clear && i_clear_ready;
@@ -564,6 +570,8 @@ module gpu_cmdproc #(
                     8'((i_draw_done && (inflight_q != 8'd0)) ? 1 : 0) -
                     8'((i_clear_done && (inflight_q != 8'd0)) ? 1 : 0);
 
+      // Fences and presents wait for outstanding draws and clears so the host
+      // sees completed work before the sequence number or scanout swap moves.
       if (fence_pending_q && writes_idle && inflight_q == 8'd0) begin
         fence_q <= fence_pend_seq_q;
         fence_pending_q <= 1'b0;
@@ -652,6 +660,7 @@ module gpu_cmdproc #(
 
             case (op_q)
               PKT_STATE: begin
+                // Each entry is field, word count, then the value words.
                 if (st_phase_q == 3'd0) begin
                   if (word_q < {16'h0, GPU_ST_BLEND} ||
                       word_q > {16'h0, GPU_ST_TEXENVCOLOR_1}) begin
@@ -859,6 +868,8 @@ module gpu_cmdproc #(
               present_pending_q <= 1'b1;
             end
             PKT_CLEAR: begin
+              // Host layout is {mask, depth, stencil, r, g, b, a, 0}; the
+              // clear engine wants a different order and drops the pad word.
               aux_q[0] <= clear_stage_q[0];
               aux_q[1] <= clear_stage_q[1];
               aux_q[2] <= clear_stage_q[2];
@@ -871,6 +882,8 @@ module gpu_cmdproc #(
                                 clear_stage_q[5], clear_stage_q[4],
                                 clear_stage_q[3], clear_stage_q[1],
                                 clear_stage_q[0]};
+              // Capture the scissor at packet time; state writes that follow
+              // this clear should not change the rectangle it uses.
               clear_scr_en_q <= state_q_mem[GPU_ST_SCISSOR_TEST[5:0]][0] != 32'h0;
               clear_scr_q <= {state_q_mem[GPU_ST_SCISSOR_BOX[5:0]][3],
                               state_q_mem[GPU_ST_SCISSOR_BOX[5:0]][2],

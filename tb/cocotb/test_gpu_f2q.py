@@ -1,3 +1,5 @@
+# Cocotb tests for float32 to Q16.16 conversion.
+
 import cocotb
 from cocotb.triggers import Timer
 import random

@@ -1,5 +1,7 @@
 `timescale 1ns/1ps
 
+// Test-only read mux combining scan and engine reads onto one RAM port.
+
 `default_nettype none
 
 module axi_read_mux #(

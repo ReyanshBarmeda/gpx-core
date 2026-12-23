@@ -1,5 +1,7 @@
 `timescale 1ns/1ps
 
+// Cocotb test harness for dma_copy with a behavioral AXI RAM.
+
 `default_nettype none
 
 module top_dma (

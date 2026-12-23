@@ -1,3 +1,6 @@
+// Minimal GLX 1.4 API and glXGetProcAddress table so the desktop
+// loader and Xash3D FWGS can resolve GL entry points against libGL.
+
 #include "gpu_glx.h"
 
 #ifdef __linux__

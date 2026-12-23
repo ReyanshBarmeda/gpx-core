@@ -1,3 +1,5 @@
+# Cocotb tests for full-top CSR, DMA, present, and scanout behavior.
+
 import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import RisingEdge, Timer

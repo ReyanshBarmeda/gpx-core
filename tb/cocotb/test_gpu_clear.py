@@ -1,3 +1,5 @@
+# Cocotb tests for scissored color/depth/stencil clear.
+
 import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import RisingEdge, Timer

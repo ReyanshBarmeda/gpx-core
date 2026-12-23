@@ -1,5 +1,9 @@
 `timescale 1ns/1ps
 
+// Scissor-aware clear engine. Converts the GL bottom-left scissor into
+// framebuffer rows, clears color in one pass and depth/stencil in a
+// second pass, and drives its own AXI write port.
+
 `default_nettype none
 
 module gpu_clear #(
@@ -254,6 +258,8 @@ module gpu_clear #(
                           (i_z_base != 32'h0);
             do_stencil_q <= ((i_words[31:0] & GL_STENCIL_BIT) != 32'h0) &&
                             (i_z_base != 32'h0);
+            // GL scissor y is bottom-up. Flip it into top-down rows here;
+            // the rasterizer flips its own y after scissor testing instead.
             if (i_scr_en) begin
               xs_q <= 16'(xs_c & 16'hFFFE);
               xend_q <= xend_c;

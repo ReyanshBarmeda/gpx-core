@@ -1,5 +1,11 @@
 `timescale 1ns/1ps
 
+// Top-level GPU integration: CSR block, DMA, command processor,
+// rasterizer, clear engine, scanout/VTG, and three AXI4 masters
+// (DMA, scan, engine). Internal read/write muxes share the engine
+// master between cmdproc, raster, and clear; z_base is derived from
+// fb_base + fb_stride*V_ACTIVE whenever both are nonzero.
+
 `default_nettype none
 
 module gpu_top
@@ -270,6 +276,8 @@ module gpu_top
     .o_irq(o_irq)
   );
 
+  // Depth/stencil plane sits directly after the color plane. The host only
+  // programs FB_BASE and stride, so this address is derived here.
   assign z_base = (fb_base != 32'h0 && fb_stride != 32'h0) ?
                   fb_base + (fb_stride * V_ACTIVE) : 32'h0;
 
@@ -531,6 +539,8 @@ module gpu_top
     .ar_rlast(m_eng_rlast)
   );
 
+  // Engine writes are a two-level mux: cmdproc and clear share the first
+  // stage, and that winner meets the rasterizer at the second stage.
   gpu_write_mux #(
     .ADDR_W(32),
     .DATA_W(64)

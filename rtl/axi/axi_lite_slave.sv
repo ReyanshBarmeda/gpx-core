@@ -1,5 +1,8 @@
 `timescale 1ns/1ps
 
+// AXI4-Lite slave front end for the CSR block. Accepts AW/W in any
+// order, writes the register file with byte strobes, and serves AR/R.
+
 `default_nettype none
 
 module axi_lite_slave #(
@@ -53,6 +56,8 @@ module axi_lite_slave #(
   assign s_rresp   = rresp_q;
   assign s_rvalid  = rvalid_q;
 
+  // Hold each write channel independently until both halves arrive, then pulse
+  // the register write once and return one B response.
   assign o_wr_en   = aw_hold_q && w_hold_q && !bvalid_q;
   assign o_wr_addr = awaddr_q;
   assign o_wr_data = wdata_q;

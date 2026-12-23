@@ -1,5 +1,9 @@
 `timescale 1ns/1ps
 
+// GPU control and status registers. Starts DMA and the command ring,
+// configures framebuffer/scanout, and aggregates fence, fault, draw,
+// event, and underrun status for the host.
+
 `default_nettype none
 
 module gpu_csr (
@@ -237,6 +241,7 @@ module gpu_csr (
 
       if (i_present) begin
         present_seen_q <= 1'b1;
+        // Present only moves scanout. FB_BASE stays the draw target.
         scan_base_q <= (i_present_buf != 32'h0) ? i_present_buf : fb_base_q;
         scan_valid_q <= 1'b1;
       end

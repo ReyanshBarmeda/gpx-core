@@ -1,3 +1,7 @@
+// GL entry point implementations for state, queries, matrices, fog,
+// stencil, texture environment, texgen, and multitexture dispatch.
+// The advertised extension string only lists features wired to RTL.
+
 #include "gpu_gl.h"
 
 #include <math.h>

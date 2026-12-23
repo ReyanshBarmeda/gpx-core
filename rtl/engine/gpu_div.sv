@@ -1,5 +1,8 @@
 `timescale 1ns/1ps
 
+// Iterative signed restoring divider, width parameterized. Accepts one
+// start pulse and reports done with the truncated quotient.
+
 `default_nettype none
 
 module gpu_div #(

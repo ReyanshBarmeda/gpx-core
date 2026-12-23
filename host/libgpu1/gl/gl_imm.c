@@ -1,3 +1,7 @@
+// Immediate-mode vertex capture. Collects attributes between glBegin
+// and glEnd, expands strips/fans/quads/polygons to triangles, uploads
+// them as VBO arrays, and emits a draw packet.
+
 #include "gpu_gl.h"
 
 #include <string.h>
@@ -34,6 +38,9 @@ static void convert(unsigned *prim_out, unsigned *count_out)
   unsigned n = g_gpu_imm.count;
   unsigned i;
   g_gpu_tri.count = 0;
+  // The GPU only draws triangles (plus simple point/line prims), so quads,
+  // fans, strips, and polygons are split here on the host.
+
   switch (g_gpu_imm.prim) {
   case GL_QUADS:
     for (i = 0; i + 3u < n; i += 4u) {
@@ -190,6 +197,8 @@ void gpu_emit_batch(unsigned prim, unsigned count, int has_tex0, int has_tex1, i
   unsigned bytes_uv = count * 8u;
   unsigned bytes_nrm = count * 12u;
   unsigned total = bytes_pos + bytes_col + bytes_uv + bytes_uv + bytes_nrm;
+  // Every batch goes into its own VBO allocation. Arrays are laid out back
+  // to back and described by one VTEX packet before the draw.
   uint32_t base = gpu_cmd_vbo_alloc(total, 1u);
   uint32_t off = 0;
   gpu_vtex vt;

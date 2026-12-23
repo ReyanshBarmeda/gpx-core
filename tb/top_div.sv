@@ -1,5 +1,7 @@
 `timescale 1ns/1ps
 
+// Cocotb test harness for gpu_div.
+
 `default_nettype none
 
 module top_div (

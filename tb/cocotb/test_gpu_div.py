@@ -1,3 +1,5 @@
+# Cocotb tests for signed division.
+
 import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import RisingEdge, Timer

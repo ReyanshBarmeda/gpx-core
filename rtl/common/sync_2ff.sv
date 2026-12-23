@@ -1,5 +1,7 @@
 `timescale 1ns/1ps
 
+// Two-flop synchronizer for signals crossing clock domains.
+
 `default_nettype none
 
 module sync_2ff #(

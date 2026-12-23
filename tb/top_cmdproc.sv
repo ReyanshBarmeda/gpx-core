@@ -1,5 +1,9 @@
 `timescale 1ns/1ps
 
+// Cocotb test harness for gpu_cmdproc. Exposes the command ring
+// memory, state RAM readback, texture lookup stub, and draw/clear
+// handshake signals.
+
 `default_nettype none
 
 module top_cmdproc (

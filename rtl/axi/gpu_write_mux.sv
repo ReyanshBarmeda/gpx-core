@@ -1,5 +1,9 @@
 `timescale 1ns/1ps
 
+// Two-master AXI write mux. Captures the winner on the first AW/W
+// handshake and holds the grant through the B response, keeping split
+// AW and W channels paired with their master.
+
 `default_nettype none
 
 module gpu_write_mux #(
@@ -61,6 +65,7 @@ module gpu_write_mux #(
 
   assign req0   = a0_awvalid || a0_wvalid;
   assign req1   = a1_awvalid || a1_wvalid;
+  // Once a burst starts, sel_q stays put until its B response finishes.
   assign chosen = busy_q ? sel_q : (req0 ? 1'b0 : (req1 ? 1'b1 : sel_q));
   assign active = busy_q || req0 || req1;
 

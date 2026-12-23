@@ -1,3 +1,5 @@
+# Checks CSR offsets and GPU_ID match between gpu_pkg.sv and gpu_regs.h.
+
 import re
 import sys
 from pathlib import Path

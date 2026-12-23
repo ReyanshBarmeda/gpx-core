@@ -1,5 +1,8 @@
 `timescale 1ns/1ps
 
+// Full-top cocotb harness for gpu_top. Wraps the GPU, a shared RAM
+// window, and the engine read mux used by the rasterizer/clear path.
+
 `default_nettype none
 
 module top_gpu #(

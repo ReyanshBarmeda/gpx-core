@@ -1,5 +1,7 @@
 `timescale 1ns/1ps
 
+// Round-robin arbiter. Priority rotates past the most recent grant.
+
 `default_nettype none
 
 module round_robin_arb #(

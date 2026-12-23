@@ -1,5 +1,8 @@
 `timescale 1ns/1ps
 
+// Two-flop reset synchronizer with active-low asynchronous assert
+// and synchronous release.
+
 `default_nettype none
 
 module rst_sync (

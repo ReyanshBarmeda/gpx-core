@@ -1,3 +1,7 @@
+// Packet stream sink and serialization helpers. Batches state entries
+// into STATE packets and emits matrix, VTEX, TEXDEF, VBO, draw, clear,
+// present, and fence packets.
+
 #include "../gpu_regs.h"
 #include "gpu_gl.h"
 
@@ -52,6 +56,7 @@ static void flush_state(void)
   if (pending_len == 0) {
     return;
   }
+  // Header carries the opcode in byte 0 and body word count in byte 1.
   header = (uint32_t)GPU_PKT_STATE | ((uint32_t)pending_len << 8);
   sink_word(header);
   for (i = 0; i < pending_len; i++) {

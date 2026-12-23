@@ -1,3 +1,6 @@
+// Internal shim state and helper declarations shared by the libGL
+// implementation files.
+
 #ifndef GPU_GL_H
 #define GPU_GL_H
 

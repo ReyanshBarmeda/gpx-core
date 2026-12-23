@@ -1,3 +1,5 @@
+# Cocotb tests for read/write mux arbitration and grant latching.
+
 import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import RisingEdge, Timer

@@ -1,3 +1,6 @@
+// Texture object table, pixel format conversion, VBO-backed texture
+// storage, sampler encoding, and texture binding state emission.
+
 #include "gpu_gl.h"
 
 #include <stdlib.h>
@@ -109,6 +112,8 @@ static int wrap_code(GLint w)
 static uint32_t tex_sampler(const gpu_texture *t)
 {
   uint32_t v = 0;
+  // Pack filters into nibbles and wrap modes into two-bit fields, matching
+  // the shifts in gpu_pkg.sv.
   v |= ((uint32_t)filter_code(t->min_filter) & GPU_SAMP_MIN_MASK) << GPU_SAMP_MIN_SHIFT;
   v |= ((uint32_t)filter_code(t->mag_filter) & GPU_SAMP_MAG_MASK) << GPU_SAMP_MAG_SHIFT;
   v |= ((uint32_t)wrap_code(t->wrap_s) & GPU_SAMP_WS_MASK) << GPU_SAMP_WS_SHIFT;

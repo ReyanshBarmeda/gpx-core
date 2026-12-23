@@ -1,5 +1,9 @@
 `timescale 1ns/1ps
 
+// Shared RTL constants for CSR offsets, packet opcodes, state fields,
+// texture formats, and sampler encoding. Keep in sync with
+// host/libgpu1/gpu_regs.h; ci/regmap.py and ci/pktmap.py enforce parity.
+
 package gpu_pkg;
 
   localparam logic [11:0] CSR_CTRL    = 12'h000;
@@ -54,6 +58,7 @@ package gpu_pkg;
   localparam logic [7:0] PKT_PRESENT    = 8'h09;
   localparam logic [7:0] PKT_CLEAR      = 8'h0A;
 
+  // Packet word: header = {word_count[15:8], opcode[7:0]}, then the body.
   localparam int unsigned PKT_MATRIX_WORDS    = 17;
   localparam int unsigned PKT_VTEX_WORDS      = 16;
   localparam int unsigned PKT_TEXDEF_WORDS    = 8;
@@ -127,6 +132,8 @@ package gpu_pkg;
   localparam logic [15:0] GPU_TEXFMT_L8    = 16'h0003;
   localparam logic [15:0] GPU_TEXFMT_LA8   = 16'h0004;
 
+  // Sampler word packs both filters and both wrap modes, four bits per filter
+  // and two bits per wrap.
   localparam logic [15:0] GPU_SAMP_MIN_SHIFT = 16'd0;
   localparam logic [15:0] GPU_SAMP_MAG_SHIFT = 16'd4;
   localparam logic [15:0] GPU_SAMP_WS_SHIFT  = 16'd8;

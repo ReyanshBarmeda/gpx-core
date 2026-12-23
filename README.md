@@ -1,4 +1,4 @@
-# gpu1
+# gpx-core
 
 A GPU written from scratch in SystemVerilog. PCIe edge card, dedicated VRAM,
 HDMI out.

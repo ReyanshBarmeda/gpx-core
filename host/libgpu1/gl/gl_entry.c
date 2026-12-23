@@ -3,8 +3,8 @@
 #include <math.h>
 #include <string.h>
 
-static const char *const gpu_vendor = "gpu1";
-static const char *const gpu_renderer = "gpu1 fixed function";
+static const char *const gpu_vendor = "gpx-core";
+static const char *const gpu_renderer = "gpx-core fixed function";
 static const char *const gpu_version = "1.5.0";
 static const char *const gpu_extensions = "GL_ARB_multitexture";
 

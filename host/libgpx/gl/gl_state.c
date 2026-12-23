@@ -54,6 +54,39 @@ void gpu_mat_mvp(float *out)
   gpu_mat_mul(out, g_gpu_state.proj, g_gpu_state.mv);
 }
 
+/* Compute the inverse-transpose of the upper-left 3x3 of m, suitable for
+ * transforming normals. The result is written as a 4x4 matrix with the
+ * 3x3 in the upper-left and the rest identity. */
+void gpu_mat_inverse_transpose(float *out, const float *m)
+{
+  float inv[16];
+  float det;
+  /* Cofactors of the upper 3x3. */
+  float c00 =  m[5] * m[10] - m[6] * m[9];
+  float c01 = -(m[4] * m[10] - m[6] * m[8]);
+  float c02 =  m[4] * m[9]  - m[5] * m[8];
+  float c10 = -(m[1] * m[10] - m[2] * m[9]);
+  float c11 =  m[0] * m[10] - m[2] * m[8];
+  float c12 = -(m[0] * m[9]  - m[1] * m[8]);
+  float c20 =  m[1] * m[6]  - m[2] * m[5];
+  float c21 = -(m[0] * m[6]  - m[2] * m[4]);
+  float c22 =  m[0] * m[5]  - m[1] * m[4];
+
+  det = m[0] * c00 + m[1] * c01 + m[2] * c02;
+  if (det == 0.0f) {
+    gpu_mat_identity(out);
+    return;
+  }
+  det = 1.0f / det;
+
+  /* Inverse-transpose: transpose the cofactor matrix, scale by 1/det. */
+  inv[0]  = c00 * det; inv[1]  = c10 * det; inv[2]  = c20 * det; inv[3]  = 0.0f;
+  inv[4]  = c01 * det; inv[5]  = c11 * det; inv[6]  = c21 * det; inv[7]  = 0.0f;
+  inv[8]  = c02 * det; inv[9]  = c12 * det; inv[10] = c22 * det; inv[11] = 0.0f;
+  inv[12] = 0.0f;      inv[13] = 0.0f;      inv[14] = 0.0f;      inv[15] = 1.0f;
+  memcpy(out, inv, 16u * sizeof(float));
+}
+
 static float *cur_matrix(void)
 {
   if (g_gpu_state.matrix_mode == GL_PROJECTION) {
@@ -94,7 +127,9 @@ static void mark_mode(void)
   } else if (g_gpu_state.matrix_mode == GL_TEXTURE) {
     g_gpu_state.texmat_dirty |= (uint8_t)(1u << (g_gpu_state.active_unit & 1));
   } else {
-    g_gpu_state.mat_dirty |= 1u;
+    g_gpu_state.mat_dirty |= 1u;   /* MVP depends on modelview */
+    g_gpu_state.mv_dirty = 1u;     /* modelview itself changed */
+    g_gpu_state.nrm_dirty = 1u;    /* normal matrix derived from modelview */
   }
   touch();
 }
@@ -149,7 +184,42 @@ void gpu_state_init(void)
   gpu_mat_identity(s->tex_stack[1][0]);
   s->texenv_mode[0] = GL_MODULATE;
   s->texenv_mode[1] = GL_MODULATE;
-  s->texgen_mode = GL_SPHERE_MAP;
+  s->texgen_mode[0] = GL_EYE_LINEAR;
+  s->texgen_mode[1] = GL_EYE_LINEAR;
+  s->texgen_enable[0] = GL_FALSE;
+  s->texgen_enable[1] = GL_FALSE;
+  s->texgen_s_plane[0][0] = 0.0f; s->texgen_s_plane[0][1] = 0.0f;
+  s->texgen_s_plane[0][2] = 0.0f; s->texgen_s_plane[0][3] = 0.0f;
+  s->texgen_t_plane[0][0] = 0.0f; s->texgen_t_plane[0][1] = 0.0f;
+  s->texgen_t_plane[0][2] = 0.0f; s->texgen_t_plane[0][3] = 0.0f;
+  s->texgen_s_plane[1][0] = 0.0f; s->texgen_s_plane[1][1] = 0.0f;
+  s->texgen_s_plane[1][2] = 0.0f; s->texgen_s_plane[1][3] = 0.0f;
+  s->texgen_t_plane[1][0] = 0.0f; s->texgen_t_plane[1][1] = 0.0f;
+  s->texgen_t_plane[1][2] = 0.0f; s->texgen_t_plane[1][3] = 0.0f;
+  /* Default combine state: REPLACE with source0 = texture, operand = src
+   * color, scale 1.0. Unit 1 defaults to REPLACE too. */
+  for (int unsigned u = 0; u < 2; u++) {
+    s->combine_rgb[u] = GL_REPLACE;
+    s->combine_alpha[u] = GL_REPLACE;
+    s->source0_rgb[u] = GL_TEXTURE;
+    s->source1_rgb[u] = GL_PRIMARY_COLOR;
+    s->source2_rgb[u] = GL_CONSTANT;
+    s->source0_alpha[u] = GL_TEXTURE;
+    s->source1_alpha[u] = GL_PRIMARY_COLOR;
+    s->source2_alpha[u] = GL_CONSTANT;
+    s->operand0_rgb[u] = GL_SRC_COLOR;
+    s->operand1_rgb[u] = GL_SRC_COLOR;
+    s->operand2_rgb[u] = GL_SRC_COLOR;
+    s->operand0_alpha[u] = GL_SRC_ALPHA;
+    s->operand1_alpha[u] = GL_SRC_ALPHA;
+    s->operand2_alpha[u] = GL_SRC_ALPHA;
+    s->rgb_scale[u] = 1.0f;
+    s->alpha_scale[u] = 1.0f;
+    s->texenv_color[u][0] = 0.0f;
+    s->texenv_color[u][1] = 0.0f;
+    s->texenv_color[u][2] = 0.0f;
+    s->texenv_color[u][3] = 0.0f;
+  }
   memset(&g_gpu_imm, 0, sizeof(g_gpu_imm));
   memset(&g_gpu_tri, 0, sizeof(g_gpu_tri));
 }
@@ -163,7 +233,13 @@ void gpu_state_mark(uint16_t field)
 void gpu_state_mark_matrix(unsigned char slot)
 {
   if (slot == 0) {
-    g_gpu_state.mat_dirty |= 1u;
+    g_gpu_state.mat_dirty |= 1u;   /* MVP needs re-emit */
+  } else if (slot == 3) {
+    g_gpu_state.mv_dirty = 1u;     /* modelview changed */
+    g_gpu_state.nrm_dirty = 1u;    /* normal matrix depends on modelview */
+    g_gpu_state.mat_dirty |= 1u;   /* MVP also depends on modelview */
+  } else if (slot == 4) {
+    g_gpu_state.nrm_dirty = 1u;    /* normal matrix directly set */
   } else {
     g_gpu_state.texmat_dirty |= (uint8_t)(1u << (slot - 1u));
   }
@@ -216,6 +292,14 @@ void gpu_state_enable(GLenum cap, int on)
     s->tex2d[s->active_unit & 1] = on ? GL_TRUE : GL_FALSE;
     state_bool((uint16_t)(GPU_ST_TEX2D_0 + (s->active_unit & 1)), on);
     break;
+  case GL_TEXTURE_GEN_S:
+    s->texgen_enable[s->active_unit & 1] = on ? GL_TRUE : GL_FALSE;
+    state_bool((uint16_t)(GPU_ST_TEXGEN_ENABLE_0 + (s->active_unit & 1)), on);
+    break;
+  case GL_TEXTURE_GEN_T:
+    s->texgen_enable[s->active_unit & 1] = on ? GL_TRUE : GL_FALSE;
+    state_bool((uint16_t)(GPU_ST_TEXGEN_ENABLE_0 + (s->active_unit & 1)), on);
+    break;
   default:
     s->error = GL_INVALID_ENUM;
     break;
@@ -232,6 +316,16 @@ void gpu_emit_pending(void)
     gpu_mat_mvp(mvp);
     gpu_cmd_matrix(GPU_MAT_MVP, mvp);
     s->mat_dirty &= (uint8_t)~1u;
+  }
+  if (s->mv_dirty) {
+    gpu_cmd_matrix(GPU_MAT_MV, s->mv);
+    s->mv_dirty = 0;
+  }
+  if (s->nrm_dirty) {
+    float nrm[16];
+    gpu_mat_inverse_transpose(nrm, s->mv);
+    gpu_cmd_matrix(GPU_MAT_NRM, nrm);
+    s->nrm_dirty = 0;
   }
   if (s->texmat_dirty & 1u) {
     gpu_cmd_matrix(GPU_MAT_TEX0, s->texmat[0]);

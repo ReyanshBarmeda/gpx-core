@@ -117,6 +117,29 @@
 #define GPU_ST_TEXBIND_1     0x0027u
 #define GPU_ST_TEXENVCOLOR_0 0x0028u
 #define GPU_ST_TEXENVCOLOR_1 0x0029u
+// Texture generation enable and mode per unit (sphere map target).
+#define GPU_ST_TEXGEN_ENABLE_0 0x002Au
+#define GPU_ST_TEXGEN_ENABLE_1 0x002Bu
+#define GPU_ST_TEXGEN_MODE_0   0x002Cu
+#define GPU_ST_TEXGEN_MODE_1   0x002Du
+// Texture environment combine state per unit. Six packed fields per unit:
+// mode word [7:0]=combine_rgb,[15:8]=combine_alpha;
+// src_rgb word [7:0]=src0,[15:8]=src1,[23:16]=src2;
+// src_alpha word same layout; operand_rgb word same layout;
+// operand_alpha word same layout; scale word [7:0]=rgb_scale,[15:8]=alpha_scale
+// where scale 0=1.0,1=2.0,2=4.0.
+#define GPU_ST_COMBINE_MODE_0            0x002Eu
+#define GPU_ST_COMBINE_SRC_RGB_0         0x002Fu
+#define GPU_ST_COMBINE_SRC_ALPHA_0       0x0030u
+#define GPU_ST_COMBINE_OPERAND_RGB_0     0x0031u
+#define GPU_ST_COMBINE_OPERAND_ALPHA_0   0x0032u
+#define GPU_ST_COMBINE_SCALE_0           0x0033u
+#define GPU_ST_COMBINE_MODE_1            0x0034u
+#define GPU_ST_COMBINE_SRC_RGB_1         0x0035u
+#define GPU_ST_COMBINE_SRC_ALPHA_1       0x0036u
+#define GPU_ST_COMBINE_OPERAND_RGB_1     0x0037u
+#define GPU_ST_COMBINE_OPERAND_ALPHA_1   0x0038u
+#define GPU_ST_COMBINE_SCALE_1           0x0039u
 
 #define GPU_TEXFMT_RGBA8 0u
 #define GPU_TEXFMT_RGB8  1u
@@ -147,6 +170,8 @@
 #define GPU_MAT_MVP  0u
 #define GPU_MAT_TEX0 1u
 #define GPU_MAT_TEX1 2u
+#define GPU_MAT_MV   3u
+#define GPU_MAT_NRM  4u
 
 #define GPU_ATTR_POS    0u
 #define GPU_ATTR_COLOR  1u

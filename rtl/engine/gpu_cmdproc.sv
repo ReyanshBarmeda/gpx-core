@@ -113,6 +113,8 @@ module gpu_cmdproc #(
   localparam logic [31:0] GL_MODULATE = 32'h0000_2100;
   localparam logic [31:0] GL_SPHERE   = 32'h0000_2402;
   localparam logic [31:0] F_ONE      = 32'h3F80_0000;
+  localparam logic [31:0] GL_REPLACE  = 32'h0000_1E01;
+  localparam logic [31:0] GL_TEXTURE  = 32'h0000_1702;
 
   logic [2:0]  state_q;
   logic [31:0] rptr_q;
@@ -131,7 +133,7 @@ module gpu_cmdproc #(
   logic        vtex_bad;
 
   logic [31:0] state_q_mem [0:63][0:3];
-  logic [31:0] mat_q [0:63];
+  logic [31:0] mat_q [0:79];
 
   logic [5:0]  st_field_q;
   logic [2:0]  st_width_q;
@@ -139,7 +141,7 @@ module gpu_cmdproc #(
   logic [2:0]  st_phase_q;
   logic [1:0]  st_index_q;
 
-  logic [1:0]  mat_slot_q;
+  logic [2:0]  mat_slot_q;
   logic [5:0]  mat_waddr;
 
   logic [4:0]  vtex_mask_q;
@@ -526,7 +528,27 @@ module gpu_cmdproc #(
       state_q_mem[GPU_ST_TEXENV_0[5:0]][0] <= GL_MODULATE;
       state_q_mem[GPU_ST_TEXENV_1[5:0]][0] <= GL_MODULATE;
       state_q_mem[GPU_ST_TEXGEN[5:0]][0] <= GL_SPHERE;
-      for (int unsigned m = 0; m < 64; m++) begin
+      // Per-unit texgen defaults: disabled, sphere map mode.
+      state_q_mem[GPU_ST_TEXGEN_ENABLE_0[5:0]][0] <= 32'h0;
+      state_q_mem[GPU_ST_TEXGEN_ENABLE_1[5:0]][0] <= 32'h0;
+      state_q_mem[GPU_ST_TEXGEN_MODE_0[5:0]][0] <= GL_SPHERE;
+      state_q_mem[GPU_ST_TEXGEN_MODE_1[5:0]][0] <= GL_SPHERE;
+      // Per-unit combine defaults: REPLACE, src0=TEXTURE src1=PRIMARY_COLOR
+      // src2=CONSTANT, operand0/1/2=SRC_COLOR/SRC_ALPHA, scale=1.0.
+      // Packed words use the low 8 bits of each GL enum.
+      state_q_mem[GPU_ST_COMBINE_MODE_0[5:0]][0] <= {16'h0, 8'h01, 8'h01};
+      state_q_mem[GPU_ST_COMBINE_SRC_RGB_0[5:0]][0] <= {8'h76, 8'h77, 8'h02};
+      state_q_mem[GPU_ST_COMBINE_SRC_ALPHA_0[5:0]][0] <= {8'h76, 8'h77, 8'h02};
+      state_q_mem[GPU_ST_COMBINE_OPERAND_RGB_0[5:0]][0] <= {8'h00, 8'h00, 8'h00};
+      state_q_mem[GPU_ST_COMBINE_OPERAND_ALPHA_0[5:0]][0] <= {8'h02, 8'h02, 8'h02};
+      state_q_mem[GPU_ST_COMBINE_SCALE_0[5:0]][0] <= 32'h0;
+      state_q_mem[GPU_ST_COMBINE_MODE_1[5:0]][0] <= {16'h0, 8'h01, 8'h01};
+      state_q_mem[GPU_ST_COMBINE_SRC_RGB_1[5:0]][0] <= {8'h76, 8'h77, 8'h02};
+      state_q_mem[GPU_ST_COMBINE_SRC_ALPHA_1[5:0]][0] <= {8'h76, 8'h77, 8'h02};
+      state_q_mem[GPU_ST_COMBINE_OPERAND_RGB_1[5:0]][0] <= {8'h00, 8'h00, 8'h00};
+      state_q_mem[GPU_ST_COMBINE_OPERAND_ALPHA_1[5:0]][0] <= {8'h02, 8'h02, 8'h02};
+      state_q_mem[GPU_ST_COMBINE_SCALE_1[5:0]][0] <= 32'h0;
+      for (int unsigned m = 0; m < 80; m++) begin
         mat_q[m] <= ((m % 16) == 0 || (m % 16) == 5 || (m % 16) == 10 || (m % 16) == 15) ? F_ONE : 32'h0;
       end
       for (int unsigned t = 0; t < TEX_SLOTS; t++) begin
@@ -663,7 +685,7 @@ module gpu_cmdproc #(
                 // Each entry is field, word count, then the value words.
                 if (st_phase_q == 3'd0) begin
                   if (word_q < {16'h0, GPU_ST_BLEND} ||
-                      word_q > {16'h0, GPU_ST_TEXENVCOLOR_1}) begin
+                      word_q > {16'h0, GPU_ST_COMBINE_SCALE_1}) begin
                     fault_q <= 1'b1;
                     fault_info_q <= {8'h00, op_q, words_q, GPU_FAULT_FIELD};
                     state_q <= S_FAULT;
@@ -696,12 +718,12 @@ module gpu_cmdproc #(
 
               PKT_MATRIX: begin
                 if (body_idx_q == 8'd0) begin
-                  if (word_q > 32'd2) begin
+                  if (word_q > 32'd4) begin
                     fault_q <= 1'b1;
                     fault_info_q <= {8'h00, op_q, words_q, GPU_FAULT_LENGTH};
                     state_q <= S_FAULT;
                   end else begin
-                    mat_slot_q <= word_q[1:0];
+                    mat_slot_q <= word_q[2:0];
                   end
                 end else begin
                   mat_q[mat_waddr] <= word_q;

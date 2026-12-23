@@ -109,10 +109,35 @@ package gpu_pkg;
   localparam logic [15:0] GPU_ST_TEXBIND_1     = 16'h0027;
   localparam logic [15:0] GPU_ST_TEXENVCOLOR_0 = 16'h0028;
   localparam logic [15:0] GPU_ST_TEXENVCOLOR_1 = 16'h0029;
+  // Texture generation enable and mode per unit (sphere map target).
+  localparam logic [15:0] GPU_ST_TEXGEN_ENABLE_0 = 16'h002A;
+  localparam logic [15:0] GPU_ST_TEXGEN_ENABLE_1 = 16'h002B;
+  localparam logic [15:0] GPU_ST_TEXGEN_MODE_0   = 16'h002C;
+  localparam logic [15:0] GPU_ST_TEXGEN_MODE_1   = 16'h002D;
+  // Texture environment combine state per unit. Six packed fields per unit:
+  // mode word [7:0]=combine_rgb,[15:8]=combine_alpha;
+  // src_rgb word [7:0]=src0,[15:8]=src1,[23:16]=src2;
+  // src_alpha word same layout; operand_rgb word same layout;
+  // operand_alpha word same layout; scale word [7:0]=rgb_scale,[15:8]=alpha_scale
+  // where scale 0=1.0,1=2.0,2=4.0.
+  localparam logic [15:0] GPU_ST_COMBINE_MODE_0     = 16'h002E;
+  localparam logic [15:0] GPU_ST_COMBINE_SRC_RGB_0  = 16'h002F;
+  localparam logic [15:0] GPU_ST_COMBINE_SRC_ALPHA_0= 16'h0030;
+  localparam logic [15:0] GPU_ST_COMBINE_OPERAND_RGB_0 = 16'h0031;
+  localparam logic [15:0] GPU_ST_COMBINE_OPERAND_ALPHA_0 = 16'h0032;
+  localparam logic [15:0] GPU_ST_COMBINE_SCALE_0    = 16'h0033;
+  localparam logic [15:0] GPU_ST_COMBINE_MODE_1     = 16'h0034;
+  localparam logic [15:0] GPU_ST_COMBINE_SRC_RGB_1  = 16'h0035;
+  localparam logic [15:0] GPU_ST_COMBINE_SRC_ALPHA_1= 16'h0036;
+  localparam logic [15:0] GPU_ST_COMBINE_OPERAND_RGB_1 = 16'h0037;
+  localparam logic [15:0] GPU_ST_COMBINE_OPERAND_ALPHA_1 = 16'h0038;
+  localparam logic [15:0] GPU_ST_COMBINE_SCALE_1    = 16'h0039;
 
   localparam logic [15:0] GPU_MAT_MVP  = 16'h0000;
   localparam logic [15:0] GPU_MAT_TEX0 = 16'h0001;
   localparam logic [15:0] GPU_MAT_TEX1 = 16'h0002;
+  localparam logic [15:0] GPU_MAT_MV   = 16'h0003;
+  localparam logic [15:0] GPU_MAT_NRM  = 16'h0004;
 
   localparam logic [15:0] GPU_ATTR_POS    = 16'h0000;
   localparam logic [15:0] GPU_ATTR_COLOR  = 16'h0001;

@@ -671,6 +671,70 @@ static void test_stencil_state(void)
   CHECK(iv == 0);
 }
 
+static void test_combine_texgen_state(void)
+{
+  packet p[128];
+  unsigned n;
+  uint32_t v;
+  float fv;
+  GLint iv;
+
+  reset_all();
+  /* Unit 0: combine MODULATE with TEXTURE * PREVIOUS, scale 2.0. */
+  glActiveTexture(GL_TEXTURE0);
+  glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_COMBINE);
+  glTexEnvi(GL_TEXTURE_ENV, GL_COMBINE_RGB, GL_MODULATE);
+  glTexEnvi(GL_TEXTURE_ENV, GL_COMBINE_ALPHA, GL_REPLACE);
+  {
+    GLint srcs[3] = {GL_TEXTURE, GL_PREVIOUS, GL_CONSTANT};
+    glTexEnviv(GL_TEXTURE_ENV, GL_SOURCE0_RGB, srcs);
+  }
+  {
+    GLint srcs[3] = {GL_TEXTURE, GL_PREVIOUS, GL_CONSTANT};
+    glTexEnviv(GL_TEXTURE_ENV, GL_SOURCE0_ALPHA, srcs);
+  }
+  glTexEnvf(GL_TEXTURE_ENV, GL_RGB_SCALE, 2.0f);
+  glGetFloatv(GL_RGB_SCALE, &fv);
+  CHECK(fv == 2.0f);
+  glGetIntegerv(GL_COMBINE_RGB, &iv);
+  CHECK(iv == GL_MODULATE);
+
+  /* Unit 1: combine ADD with TEXTURE + CONSTANT. */
+  glActiveTexture(GL_TEXTURE1);
+  glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_COMBINE);
+  glTexEnvi(GL_TEXTURE_ENV, GL_COMBINE_RGB, GL_ADD);
+  {
+    GLint srcs[3] = {GL_TEXTURE, GL_CONSTANT, GL_PRIMARY_COLOR};
+    glTexEnviv(GL_TEXTURE_ENV, GL_SOURCE0_RGB, srcs);
+  }
+  glGetIntegerv(GL_COMBINE_ALPHA, &iv);
+  CHECK(iv == GL_REPLACE);
+
+  /* Texgen: enable sphere map on unit 0. */
+  glActiveTexture(GL_TEXTURE0);
+  glEnable(GL_TEXTURE_GEN_S);
+  glTexGeni(GL_TEXTURE_GEN_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+  glGetIntegerv(GL_TEXTURE_GEN_MODE, &iv);
+  CHECK(iv == GL_SPHERE_MAP);
+  CHECK(glIsEnabled(GL_TEXTURE_GEN_S) == GL_TRUE);
+
+  gpx_present();
+  n = walk(p, 128);
+
+  /* Check combine state was emitted for both units. */
+  CHECK(state_value(p, n, GPU_ST_COMBINE_MODE_0, &v));
+  CHECK((v & 0xFFu) == ((uint32_t)GL_MODULATE & 0xFFu));
+  CHECK(((v >> 8) & 0xFFu) == ((uint32_t)GL_REPLACE & 0xFFu));
+  CHECK(state_value(p, n, GPU_ST_COMBINE_MODE_1, &v));
+  CHECK((v & 0xFFu) == ((uint32_t)GL_ADD & 0xFFu));
+
+  /* Check texgen state. */
+  CHECK(state_value(p, n, GPU_ST_TEXGEN_ENABLE_0, &v));
+  CHECK((v & 3u) == 1u);
+  CHECK(state_value(p, n, GPU_ST_TEXGEN_MODE_0, &v));
+  CHECK((v & 0xFFu) == ((uint32_t)GL_SPHERE_MAP & 0xFFu));
+}
+
 #ifdef __linux__
 static void test_glx_lookup(void){
   int major = 0;
@@ -708,6 +772,7 @@ static const test_case cases[] = {
   {"draw_elements", test_draw_elements},
   {"multitex_immediate", test_multitex_immediate},
   {"stencil_state", test_stencil_state},
+  {"combine_texgen_state", test_combine_texgen_state},
 #ifdef __linux__
   {"glx_lookup", test_glx_lookup},
 #endif

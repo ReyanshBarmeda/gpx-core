@@ -10,7 +10,7 @@
 static const char *const gpu_vendor = "gpx-core";
 static const char *const gpu_renderer = "gpx-core fixed function";
 static const char *const gpu_version = "1.5.0";
-static const char *const gpu_extensions = "GL_ARB_multitexture";
+static const char *const gpu_extensions = "GL_ARB_multitexture GL_ARB_texture_env_combine GL_ARB_vertex_buffer_object";
 
 static uint32_t fence_seq;
 
@@ -138,6 +138,30 @@ void glGetIntegerv(GLenum pname, GLint *params)
   case GL_STENCIL_CLEAR_VALUE:
     params[0] = (GLint)g_gpu_state.clear_stencil;
     break;
+  case GL_TEXTURE_ENV_MODE:
+    params[0] = (GLint)g_gpu_state.texenv_mode[g_gpu_state.active_unit & 1];
+    break;
+  case GL_TEXTURE_ENV_COLOR:
+    params[0] = (GLint)(g_gpu_state.texenv_color[g_gpu_state.active_unit & 1][0] * 255.0f);
+    params[1] = (GLint)(g_gpu_state.texenv_color[g_gpu_state.active_unit & 1][1] * 255.0f);
+    params[2] = (GLint)(g_gpu_state.texenv_color[g_gpu_state.active_unit & 1][2] * 255.0f);
+    params[3] = (GLint)(g_gpu_state.texenv_color[g_gpu_state.active_unit & 1][3] * 255.0f);
+    break;
+  case GL_COMBINE_RGB:
+    params[0] = (GLint)g_gpu_state.combine_rgb[g_gpu_state.active_unit & 1];
+    break;
+  case GL_COMBINE_ALPHA:
+    params[0] = (GLint)g_gpu_state.combine_alpha[g_gpu_state.active_unit & 1];
+    break;
+  case GL_RGB_SCALE:
+    params[0] = (GLint)g_gpu_state.rgb_scale[g_gpu_state.active_unit & 1];
+    break;
+  case GL_ALPHA_SCALE:
+    params[0] = (GLint)g_gpu_state.alpha_scale[g_gpu_state.active_unit & 1];
+    break;
+  case GL_TEXTURE_GEN_MODE:
+    params[0] = (GLint)g_gpu_state.texgen_mode[g_gpu_state.active_unit & 1];
+    break;
   default:
     params[0] = 0;
     g_gpu_state.error = GL_INVALID_ENUM;
@@ -180,6 +204,16 @@ void glGetFloatv(GLenum pname, GLfloat *params)
   case GL_ALPHA_TEST_REF:
     params[0] = g_gpu_state.alpha_ref;
     break;
+  case GL_TEXTURE_ENV_COLOR:
+    memcpy(params, g_gpu_state.texenv_color[g_gpu_state.active_unit & 1],
+           sizeof(g_gpu_state.texenv_color[0]));
+    break;
+  case GL_RGB_SCALE:
+    params[0] = g_gpu_state.rgb_scale[g_gpu_state.active_unit & 1];
+    break;
+  case GL_ALPHA_SCALE:
+    params[0] = g_gpu_state.alpha_scale[g_gpu_state.active_unit & 1];
+    break;
   default:
     params[0] = 0.0f;
     g_gpu_state.error = GL_INVALID_ENUM;
@@ -206,6 +240,11 @@ GLboolean glIsEnabled(GLenum cap)
     return g_gpu_state.fog;
   case GL_TEXTURE_2D:
     return g_gpu_state.tex2d[g_gpu_state.active_unit & 1];
+  case GL_TEXTURE_GEN_S:
+  case GL_TEXTURE_GEN_T:
+    return g_gpu_state.texgen_enable[g_gpu_state.active_unit & 1];
+  case GL_POLYGON_OFFSET_FILL:
+    return g_gpu_state.poly_offset;
   default:
     return GL_FALSE;
   }
@@ -586,12 +625,86 @@ void glFogfv(GLenum pname, const GLfloat *params)
 void glTexEnvi(GLenum target, GLenum pname, GLint param)
 {
   int unit = g_gpu_state.active_unit & 1;
-  if (target != GL_TEXTURE_ENV) {
+  if (target != GL_TEXTURE_ENV && target != (GLenum)(GL_TEXTURE0 + unit)) {
+    g_gpu_state.error = GL_INVALID_ENUM;
     return;
   }
-  if (pname == GL_TEXTURE_ENV_MODE) {
+  switch (pname) {
+  case GL_TEXTURE_ENV_MODE:
+    if (param != (GLint)GL_ADD && param != (GLint)GL_MODULATE &&
+        param != (GLint)GL_DECAL && param != (GLint)GL_REPLACE &&
+        param != (GLint)GL_COMBINE) {
+      g_gpu_state.error = GL_INVALID_ENUM;
+      return;
+    }
     g_gpu_state.texenv_mode[unit] = (GLenum)param;
     gpu_cmd_state((uint16_t)(GPU_ST_TEXENV_0 + unit), (uint32_t)param);
+    break;
+  case GL_COMBINE_RGB:
+    if (param != (GLint)GL_REPLACE && param != (GLint)GL_MODULATE &&
+        param != (GLint)GL_ADD && param != (GLint)GL_ADD_SIGNED &&
+        param != (GLint)GL_INTERPOLATE && param != (GLint)GL_SUBTRACT) {
+      g_gpu_state.error = GL_INVALID_ENUM;
+      return;
+    }
+    g_gpu_state.combine_rgb[unit] = (GLenum)param;
+    gpu_cmd_state((uint16_t)(GPU_ST_COMBINE_MODE_0 + unit * 6),
+                  ((uint32_t)param & 0xFFu) |
+                  ((uint32_t)g_gpu_state.combine_alpha[unit] << 8));
+    break;
+  case GL_COMBINE_ALPHA:
+    if (param != (GLint)GL_REPLACE && param != (GLint)GL_MODULATE &&
+        param != (GLint)GL_ADD && param != (GLint)GL_ADD_SIGNED &&
+        param != (GLint)GL_INTERPOLATE && param != (GLint)GL_SUBTRACT) {
+      g_gpu_state.error = GL_INVALID_ENUM;
+      return;
+    }
+    g_gpu_state.combine_alpha[unit] = (GLenum)param;
+    gpu_cmd_state((uint16_t)(GPU_ST_COMBINE_MODE_0 + unit * 6),
+                  ((uint32_t)g_gpu_state.combine_rgb[unit] & 0xFFu) |
+                  ((uint32_t)param << 8));
+    break;
+  case GL_SOURCE0_RGB:
+  case GL_SOURCE1_RGB:
+  case GL_SOURCE2_RGB:
+  case GL_SOURCE0_ALPHA:
+  case GL_SOURCE1_ALPHA:
+  case GL_SOURCE2_ALPHA:
+  case GL_OPERAND0_RGB:
+  case GL_OPERAND1_RGB:
+  case GL_OPERAND2_RGB:
+  case GL_OPERAND0_ALPHA:
+  case GL_OPERAND1_ALPHA:
+  case GL_OPERAND2_ALPHA:
+    /* Single-integer combine source/operand params are stored in state;
+     * the packed word is emitted on the next glTexEnviv/flush. */
+    g_gpu_state.error = GL_INVALID_ENUM;
+    break;
+  case GL_RGB_SCALE:
+    if (param != 1 && param != 2 && param != 4) {
+      g_gpu_state.error = GL_INVALID_VALUE;
+      return;
+    }
+    g_gpu_state.rgb_scale[unit] = (GLfloat)param;
+    gpu_cmd_state((uint16_t)(GPU_ST_COMBINE_SCALE_0 + unit * 6),
+                  ((uint32_t)param & 0xFFu) |
+                  ((uint32_t)(g_gpu_state.alpha_scale[unit] == 1.0f ? 0 :
+                              g_gpu_state.alpha_scale[unit] == 2.0f ? 1 : 2) << 8));
+    break;
+  case GL_ALPHA_SCALE:
+    if (param != 1 && param != 2 && param != 4) {
+      g_gpu_state.error = GL_INVALID_VALUE;
+      return;
+    }
+    g_gpu_state.alpha_scale[unit] = (GLfloat)param;
+    gpu_cmd_state((uint16_t)(GPU_ST_COMBINE_SCALE_0 + unit * 6),
+                  ((uint32_t)(g_gpu_state.rgb_scale[unit] == 1.0f ? 0 :
+                              g_gpu_state.rgb_scale[unit] == 2.0f ? 1 : 2) & 0xFFu) |
+                  ((uint32_t)param << 8));
+    break;
+  default:
+    g_gpu_state.error = GL_INVALID_ENUM;
+    break;
   }
 }
 
@@ -603,26 +716,136 @@ void glTexEnvf(GLenum target, GLenum pname, GLfloat param)
 void glTexEnvfv(GLenum target, GLenum pname, const GLfloat *params)
 {
   int unit = g_gpu_state.active_unit & 1;
+  if (target != GL_TEXTURE_ENV && target != (GLenum)(GL_TEXTURE0 + unit)) {
+    g_gpu_state.error = GL_INVALID_ENUM;
+    return;
+  }
   if (pname == GL_TEXTURE_ENV_COLOR) {
-    (void)target;
+    memcpy(g_gpu_state.texenv_color[unit], params,
+           sizeof(g_gpu_state.texenv_color[unit]));
     gpu_state_float4((uint16_t)(GPU_ST_TEXENVCOLOR_0 + unit), params);
+    return;
+  }
+  if (pname == GL_RGB_SCALE || pname == GL_ALPHA_SCALE) {
+    glTexEnvi(target, pname, (GLint)params[0]);
     return;
   }
   glTexEnvi(target, pname, (GLint)params[0]);
 }
 
+void glTexEnviv(GLenum target, GLenum pname, const GLint *params)
+{
+  int unit = g_gpu_state.active_unit & 1;
+  if (target != GL_TEXTURE_ENV && target != (GLenum)(GL_TEXTURE0 + unit)) {
+    g_gpu_state.error = GL_INVALID_ENUM;
+    return;
+  }
+  switch (pname) {
+  case GL_SOURCE0_RGB:
+    g_gpu_state.source0_rgb[unit] = (GLenum)params[0];
+    break;
+  case GL_SOURCE1_RGB:
+    g_gpu_state.source1_rgb[unit] = (GLenum)params[0];
+    break;
+  case GL_SOURCE2_RGB:
+    g_gpu_state.source2_rgb[unit] = (GLenum)params[0];
+    break;
+  case GL_SOURCE0_ALPHA:
+    g_gpu_state.source0_alpha[unit] = (GLenum)params[0];
+    break;
+  case GL_SOURCE1_ALPHA:
+    g_gpu_state.source1_alpha[unit] = (GLenum)params[0];
+    break;
+  case GL_SOURCE2_ALPHA:
+    g_gpu_state.source2_alpha[unit] = (GLenum)params[0];
+    break;
+  case GL_OPERAND0_RGB:
+    g_gpu_state.operand0_rgb[unit] = (GLenum)params[0];
+    break;
+  case GL_OPERAND1_RGB:
+    g_gpu_state.operand1_rgb[unit] = (GLenum)params[0];
+    break;
+  case GL_OPERAND2_RGB:
+    g_gpu_state.operand2_rgb[unit] = (GLenum)params[0];
+    break;
+  case GL_OPERAND0_ALPHA:
+    g_gpu_state.operand0_alpha[unit] = (GLenum)params[0];
+    break;
+  case GL_OPERAND1_ALPHA:
+    g_gpu_state.operand1_alpha[unit] = (GLenum)params[0];
+    break;
+  case GL_OPERAND2_ALPHA:
+    g_gpu_state.operand2_alpha[unit] = (GLenum)params[0];
+    break;
+  default:
+    glTexEnvi(target, pname, params[0]);
+    return;
+  }
+  /* Emit the packed combine word for this unit after any source/operand
+   * change so the RTL sees a consistent configuration. */
+  {
+    uint32_t word = 0;
+    word |= (uint32_t)g_gpu_state.source0_rgb[unit] & 0xFFu;
+    word |= (uint32_t)g_gpu_state.source1_rgb[unit] << 8;
+    word |= (uint32_t)g_gpu_state.source2_rgb[unit] << 16;
+    gpu_cmd_state((uint16_t)(GPU_ST_COMBINE_SRC_RGB_0 + unit * 6), word);
+    word = 0;
+    word |= (uint32_t)g_gpu_state.source0_alpha[unit] & 0xFFu;
+    word |= (uint32_t)g_gpu_state.source1_alpha[unit] << 8;
+    word |= (uint32_t)g_gpu_state.source2_alpha[unit] << 16;
+    gpu_cmd_state((uint16_t)(GPU_ST_COMBINE_SRC_ALPHA_0 + unit * 6), word);
+    word = 0;
+    word |= (uint32_t)g_gpu_state.operand0_rgb[unit] & 0xFFu;
+    word |= (uint32_t)g_gpu_state.operand1_rgb[unit] << 8;
+    word |= (uint32_t)g_gpu_state.operand2_rgb[unit] << 16;
+    gpu_cmd_state((uint16_t)(GPU_ST_COMBINE_OPERAND_RGB_0 + unit * 6), word);
+    word = 0;
+    word |= (uint32_t)g_gpu_state.operand0_alpha[unit] & 0xFFu;
+    word |= (uint32_t)g_gpu_state.operand1_alpha[unit] << 8;
+    word |= (uint32_t)g_gpu_state.operand2_alpha[unit] << 16;
+    gpu_cmd_state((uint16_t)(GPU_ST_COMBINE_OPERAND_ALPHA_0 + unit * 6), word);
+  }
+}
+
 void glTexGeni(GLenum coord, GLenum pname, GLint param)
 {
+  int unit = g_gpu_state.active_unit & 1;
+  if (coord != GL_TEXTURE_GEN_S && coord != GL_TEXTURE_GEN_T) {
+    g_gpu_state.error = GL_INVALID_ENUM;
+    return;
+  }
+  switch (pname) {
+  case GL_TEXTURE_GEN_MODE:
+    if (param != (GLint)GL_OBJECT_LINEAR && param != (GLint)GL_EYE_LINEAR &&
+        param != (GLint)GL_SPHERE_MAP) {
+      g_gpu_state.error = GL_INVALID_ENUM;
+      return;
+    }
+    g_gpu_state.texgen_mode[unit] = (GLenum)param;
+    gpu_cmd_state((uint16_t)(GPU_ST_TEXGEN_MODE_0 + unit), (uint32_t)param);
+    break;
+  default:
+    g_gpu_state.error = GL_INVALID_ENUM;
+    break;
+  }
+}
+
+void glTexGenf(GLenum coord, GLenum pname, GLfloat param)
+{
+  glTexGeni(coord, pname, (GLint)param);
+}
+
+void glTexGenfv(GLenum coord, GLenum pname, const GLfloat *params)
+{
+  if (coord != GL_TEXTURE_GEN_S && coord != GL_TEXTURE_GEN_T) {
+    g_gpu_state.error = GL_INVALID_ENUM;
+    return;
+  }
   if (pname == GL_TEXTURE_GEN_MODE) {
-    g_gpu_state.texgen_mode = (GLenum)param;
-    gpu_cmd_state(GPU_ST_TEXGEN, (uint32_t)param);
+    glTexGeni(coord, pname, (GLint)params[0]);
+    return;
   }
-  if (coord == GL_TEXTURE_GEN_S) {
-    g_gpu_state.texgen_s = GL_TRUE;
-  }
-  if (coord == GL_TEXTURE_GEN_T) {
-    g_gpu_state.texgen_t = GL_TRUE;
-  }
+  g_gpu_state.error = GL_INVALID_ENUM;
 }
 
 void glActiveTexture(GLenum texture)

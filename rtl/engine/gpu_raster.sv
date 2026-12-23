@@ -198,6 +198,26 @@ module gpu_raster #(
   logic [31:0] texenv1_q;
   logic [23:0] texenvc0_q;
   logic [23:0] texenvc1_q;
+  /* Per-unit combine configuration, packed as described in gpu_pkg.sv:
+   * mode word [7:0]=combine_rgb,[15:8]=combine_alpha;
+   * src_rgb/src_alpha/operand_rgb/operand_alpha words [7:0]=arg0,[15:8]=arg1,[23:16]=arg2;
+   * scale word [7:0]=rgb_scale,[15:8]=alpha_scale (0=1.0,1=2.0,2=4.0). */
+  logic [31:0] combine_mode_0_q;
+  logic [31:0] combine_src_rgb_0_q;
+  logic [31:0] combine_src_alpha_0_q;
+  logic [31:0] combine_operand_rgb_0_q;
+  logic [31:0] combine_operand_alpha_0_q;
+  logic [31:0] combine_scale_0_q;
+  logic [31:0] combine_mode_1_q;
+  logic [31:0] combine_src_rgb_1_q;
+  logic [31:0] combine_src_alpha_1_q;
+  logic [31:0] combine_operand_rgb_1_q;
+  logic [31:0] combine_operand_alpha_1_q;
+  logic [31:0] combine_scale_1_q;
+  /* Per-unit texgen: enable bit per unit, mode per unit. */
+  logic [1:0]  texgen_en_q;
+  logic [31:0] texgen_mode_0_q;
+  logic [31:0] texgen_mode_1_q;
   logic [31:0] tex0_q;
   logic        fetch1_q;
   logic        setup_phase_q;
@@ -779,6 +799,218 @@ module gpu_raster #(
     env_apply = {a, b, g, r};
   endfunction
 
+  /* Select a source color for a combine stage. src_sel uses the low 8 bits of
+   * the GL enum: 0x02=TEXTURE, 0x76=CONSTANT, 0x77=PRIMARY_COLOR, 0x78=PREVIOUS. */
+  function automatic logic [31:0] combine_source(
+    input logic [7:0] src_sel,
+    input logic [31:0] prev,
+    input logic [31:0] texel,
+    input logic [31:0] ec,
+    input logic [31:0] primary
+  );
+    case (src_sel)
+      8'h02: combine_source = texel;
+      8'h76: combine_source = ec;
+      8'h77: combine_source = primary;
+      8'h78: combine_source = prev;
+      default: combine_source = 32'h0;
+    endcase
+  endfunction
+
+  /* Apply a combine operand transform to a color. operand uses low 8 bits:
+   * 0x00=SRC_COLOR, 0x01=ONE_MINUS_SRC_COLOR, 0x02=SRC_ALPHA, 0x03=ONE_MINUS_SRC_ALPHA. */
+  function automatic logic [31:0] combine_operand(
+    input logic [31:0] color,
+    input logic [7:0] operand
+  );
+    logic [7:0] a;
+    a = color[31:24];
+    case (operand)
+      8'h00: combine_operand = color;
+      8'h01: combine_operand = {8'hFF - color[7:0], 8'hFF - color[15:8],
+                                8'hFF - color[23:16], 8'hFF - color[31:24]};
+      8'h02: combine_operand = {a, a, a, a};
+      8'h03: combine_operand = {8'hFF - a, 8'hFF - a, 8'hFF - a, 8'hFF - a};
+      default: combine_operand = color;
+    endcase
+  endfunction
+
+  /* Evaluate the RGB combine function for one channel group. mode uses low 8 bits:
+   * 0x01=REPLACE, 0x00=MODULATE, 0x04=ADD, 0x74=ADD_SIGNED, 0x75=INTERPOLATE,
+   * 0xE7=SUBTRACT. scale_enc: 0=1.0, 1=2.0, 2=4.0. */
+  function automatic logic [31:0] combine_rgb(
+    input logic [7:0] mode,
+    input logic [31:0] arg0,
+    input logic [31:0] arg1,
+    input logic [31:0] arg2,
+    input logic [7:0] scale_enc
+  );
+    logic [7:0] r, g, b;
+    logic [8:0] s;
+    logic [15:0] p;
+    begin
+      case (mode)
+        8'h01: begin
+          r = arg0[7:0]; g = arg0[15:8]; b = arg0[23:16];
+        end
+        8'h00: begin
+          p = 16'(arg0[7:0]) * 16'(arg1[7:0]);
+          r = 8'((p + 16'd128 + (p >> 8)) >> 8);
+          p = 16'(arg0[15:8]) * 16'(arg1[15:8]);
+          g = 8'((p + 16'd128 + (p >> 8)) >> 8);
+          p = 16'(arg0[23:16]) * 16'(arg1[23:16]);
+          b = 8'((p + 16'd128 + (p >> 8)) >> 8);
+        end
+        8'h04: begin
+          s = 9'(arg0[7:0]) + 9'(arg1[7:0]);
+          r = (s >= 9'd255) ? 8'hFF : s[7:0];
+          s = 9'(arg0[15:8]) + 9'(arg1[15:8]);
+          g = (s >= 9'd255) ? 8'hFF : s[7:0];
+          s = 9'(arg0[23:16]) + 9'(arg1[23:16]);
+          b = (s >= 9'd255) ? 8'hFF : s[7:0];
+        end
+        8'h74: begin
+          s = 9'(arg0[7:0]) + 9'(arg1[7:0]) - 9'd128;
+          r = (s[8] || s > 9'd255) ? ((s[8]) ? 8'h00 : 8'hFF) : s[7:0];
+          s = 9'(arg0[15:8]) + 9'(arg1[15:8]) - 9'd128;
+          g = (s[8] || s > 9'd255) ? ((s[8]) ? 8'h00 : 8'hFF) : s[7:0];
+          s = 9'(arg0[23:16]) + 9'(arg1[23:16]) - 9'd128;
+          b = (s[8] || s > 9'd255) ? ((s[8]) ? 8'h00 : 8'hFF) : s[7:0];
+        end
+        8'h75: begin
+          logic [16:0] t;
+          t = 17'(arg1[7:0]) * 17'(8'hFF - arg2[7:0]) + 17'(arg0[7:0]) * 17'(arg2[7:0]);
+          r = 8'((t + 17'd1 + (t >> 8)) >> 8);
+          t = 17'(arg1[15:8]) * 17'(8'hFF - arg2[15:8]) + 17'(arg0[15:8]) * 17'(arg2[15:8]);
+          g = 8'((t + 17'd1 + (t >> 8)) >> 8);
+          t = 17'(arg1[23:16]) * 17'(8'hFF - arg2[23:16]) + 17'(arg0[23:16]) * 17'(arg2[23:16]);
+          b = 8'((t + 17'd1 + (t >> 8)) >> 8);
+        end
+        default: begin
+          r = arg0[7:0]; g = arg0[15:8]; b = arg0[23:16];
+        end
+      endcase
+      case (scale_enc)
+        8'd1: begin
+          s = 9'(r) << 1;
+          r = (s >= 9'd255) ? 8'hFF : s[7:0];
+          s = 9'(g) << 1;
+          g = (s >= 9'd255) ? 8'hFF : s[7:0];
+          s = 9'(b) << 1;
+          b = (s >= 9'd255) ? 8'hFF : s[7:0];
+        end
+        8'd2: begin
+          s = {1'b0, r} + {1'b0, r} + {1'b0, r} + {1'b0, r};
+          r = (s >= 9'd255) ? 8'hFF : s[7:0];
+          s = {1'b0, g} + {1'b0, g} + {1'b0, g} + {1'b0, g};
+          g = (s >= 9'd255) ? 8'hFF : s[7:0];
+          s = {1'b0, b} + {1'b0, b} + {1'b0, b} + {1'b0, b};
+          b = (s >= 9'd255) ? 8'hFF : s[7:0];
+        end
+        default: begin
+        end
+      endcase
+      combine_rgb = {8'h00, b, g, r};
+    end
+  endfunction
+
+  /* Evaluate the alpha combine function. */
+  function automatic logic [7:0] combine_alpha(
+    input logic [7:0] mode,
+    input logic [7:0] arg0,
+    input logic [7:0] arg1,
+    input logic [7:0] arg2,
+    input logic [7:0] scale_enc
+  );
+    logic [8:0] s;
+    logic [15:0] p;
+    begin
+      case (mode)
+        8'h01: combine_alpha = arg0;
+        8'h00: begin
+          p = 16'(arg0) * 16'(arg1);
+          combine_alpha = 8'((p + 16'd128 + (p >> 8)) >> 8);
+        end
+        8'h04: begin
+          s = 9'(arg0) + 9'(arg1);
+          combine_alpha = (s >= 9'd255) ? 8'hFF : s[7:0];
+        end
+        8'h74: begin
+          s = 9'(arg0) + 9'(arg1) - 9'd128;
+          combine_alpha = (s[8] || s > 9'd255) ? ((s[8]) ? 8'h00 : 8'hFF) : s[7:0];
+        end
+        8'h75: begin
+          logic [16:0] t;
+          t = 17'(arg1) * 17'(8'hFF - arg2) + 17'(arg0) * 17'(arg2);
+          combine_alpha = 8'((t + 17'd1 + (t >> 8)) >> 8);
+        end
+        default: combine_alpha = arg0;
+      endcase
+      case (scale_enc)
+        8'd1: begin
+          s = 9'(combine_alpha) << 1;
+          combine_alpha = (s >= 9'd255) ? 8'hFF : s[7:0];
+        end
+        8'd2: begin
+          s = {1'b0, combine_alpha} + {1'b0, combine_alpha} + {1'b0, combine_alpha} + {1'b0, combine_alpha};
+          combine_alpha = (s >= 9'd255) ? 8'hFF : s[7:0];
+        end
+        default: begin
+        end
+      endcase
+    end
+  endfunction
+
+  /* Full per-unit combine evaluation. Returns the combined RGBA color.
+   * cmode = packed combine mode word [7:0]=combine_rgb,[15:8]=combine_alpha.
+   * src_rgb = packed source RGB word. src_alpha = packed source alpha word.
+   * opr_rgb = packed operand RGB word. opr_alpha = packed operand alpha word.
+   * scl = packed scale word [7:0]=rgb_scale,[15:8]=alpha_scale. */
+  function automatic logic [31:0] combine_apply(
+    input logic [31:0] cmode,
+    input logic [31:0] src_rgb,
+    input logic [31:0] src_alpha,
+    input logic [31:0] opr_rgb,
+    input logic [31:0] opr_alpha,
+    input logic [31:0] scl,
+    input logic [31:0] prev,
+    input logic [31:0] texel,
+    input logic [31:0] ec,
+    input logic [31:0] primary
+  );
+    logic [31:0] s0, s1, s2;
+    logic [31:0] o0, o1, o2;
+    logic [7:0] a0, a1, a2;
+    logic [31:0] rgb_res;
+    logic [7:0] alpha_res;
+    begin
+      /* Source selection for RGB. */
+      s0 = combine_source(src_rgb[7:0], prev, texel, ec, primary);
+      s1 = combine_source(src_rgb[15:8], prev, texel, ec, primary);
+      s2 = combine_source(src_rgb[23:16], prev, texel, ec, primary);
+      /* Operand transforms for RGB. */
+      o0 = combine_operand(s0, opr_rgb[7:0]);
+      o1 = combine_operand(s1, opr_rgb[15:8]);
+      o2 = combine_operand(s2, opr_rgb[23:16]);
+      /* RGB combine returns {8'h00, b, g, r}. */
+      rgb_res = combine_rgb(cmode[7:0], o0, o1, o2, scl[7:0]);
+
+      /* Source selection for alpha: extract alpha channel of each source. */
+      a0 = combine_source(src_alpha[7:0], prev, texel, ec, primary)[31:24];
+      a1 = combine_source(src_alpha[15:8], prev, texel, ec, primary)[31:24];
+      a2 = combine_source(src_alpha[23:16], prev, texel, ec, primary)[31:24];
+      /* Operand transforms for alpha: replicate alpha then extract. */
+      o0 = combine_operand({24'h0, a0}, opr_alpha[7:0]);
+      o1 = combine_operand({24'h0, a1}, opr_alpha[15:8]);
+      o2 = combine_operand({24'h0, a2}, opr_alpha[23:16]);
+      /* Alpha combine. */
+      alpha_res = combine_alpha(cmode[15:8], o0[7:0], o1[7:0], o2[7:0], scl[15:8]);
+
+      /* Pack result: {alpha, blue, green, red}. */
+      combine_apply = {alpha_res, rgb_res[23:16], rgb_res[15:8], rgb_res[7:0]};
+    end
+  endfunction
+
   function automatic logic tex_meta_ok(
     input logic        hit,
     input logic [31:0] wh,
@@ -989,9 +1221,12 @@ module gpu_raster #(
 
   // Texture units run in order over the interpolated color, then fog is mixed
   // in before alpha test. fetch1_q says the texel now in rd_buf_q belongs to
-  // unit 1; tex0_q holds unit 0's sample while unit 1 is being fetched.
+  // unit 1; tex0_q holds unit 0's sample while unit 1 is being fetched. When
+  // texenv_mode is GL_COMBINE, use the full combine evaluation; otherwise use
+  // the legacy env_apply (REPLACE/MODULATE/ADD/DECAL/BLEND).
   always_comb begin
     logic [31:0] prev;
+    logic [31:0] unit0_res;
     if (txaddr_q) begin
       texel_c = rd_buf_q[63:32];
     end else begin
@@ -999,14 +1234,42 @@ module gpu_raster #(
     end
     prev = pcol_raw_q;
     if (tex_on_q) begin
-      if (fetch1_q) begin
-        prev = env_apply(texenv0_q, prev, tex0_q, texenvc0_q);
+      if (texenv0_q[7:0] == 8'h70) begin  // GL_COMBINE low byte
+        if (fetch1_q) begin
+          unit0_res = combine_apply(combine_mode_0_q, combine_src_rgb_0_q,
+                                    combine_src_alpha_0_q, combine_operand_rgb_0_q,
+                                    combine_operand_alpha_0_q, combine_scale_0_q,
+                                    prev, tex0_q,
+                                    {8'h00, texenvc0_q}, prev);
+        end else begin
+          unit0_res = combine_apply(combine_mode_0_q, combine_src_rgb_0_q,
+                                    combine_src_alpha_0_q, combine_operand_rgb_0_q,
+                                    combine_operand_alpha_0_q, combine_scale_0_q,
+                                    prev, texel_c,
+                                    {8'h00, texenvc0_q}, prev);
+        end
       end else begin
-        prev = env_apply(texenv0_q, prev, texel_c, texenvc0_q);
+        if (fetch1_q) begin
+          unit0_res = env_apply(texenv0_q, prev, tex0_q, texenvc0_q);
+        end else begin
+          unit0_res = env_apply(texenv0_q, prev, texel_c, texenvc0_q);
+        end
       end
+    end else begin
+      unit0_res = prev;
     end
     if (tex1_on_q && fetch1_q) begin
-      prev = env_apply(texenv1_q, prev, texel_c, texenvc1_q);
+      if (texenv1_q[7:0] == 8'h70) begin
+        prev = combine_apply(combine_mode_1_q, combine_src_rgb_1_q,
+                             combine_src_alpha_1_q, combine_operand_rgb_1_q,
+                             combine_operand_alpha_1_q, combine_scale_1_q,
+                             unit0_res, texel_c,
+                             {8'h00, texenvc1_q}, pcol_raw_q);
+      end else begin
+        prev = env_apply(texenv1_q, unit0_res, texel_c, texenvc1_q);
+      end
+    end else begin
+      prev = unit0_res;
     end
     tex_col_c = fog_on_c ? fog_mix(prev, fog_col_c, sat32(acur_q[7])) : prev;
   end
@@ -1177,6 +1440,21 @@ module gpu_raster #(
             o_st_field = 6'(GPU_ST_TEXENVCOLOR_1);
             o_st_index = 2'd3;
           end
+          7'd69: o_st_field = 6'(GPU_ST_COMBINE_MODE_0);
+          7'd70: o_st_field = 6'(GPU_ST_COMBINE_SRC_RGB_0);
+          7'd71: o_st_field = 6'(GPU_ST_COMBINE_SRC_ALPHA_0);
+          7'd72: o_st_field = 6'(GPU_ST_COMBINE_OPERAND_RGB_0);
+          7'd73: o_st_field = 6'(GPU_ST_COMBINE_OPERAND_ALPHA_0);
+          7'd74: o_st_field = 6'(GPU_ST_COMBINE_SCALE_0);
+          7'd75: o_st_field = 6'(GPU_ST_COMBINE_MODE_1);
+          7'd76: o_st_field = 6'(GPU_ST_COMBINE_SRC_RGB_1);
+          7'd77: o_st_field = 6'(GPU_ST_COMBINE_SRC_ALPHA_1);
+          7'd78: o_st_field = 6'(GPU_ST_COMBINE_OPERAND_RGB_1);
+          7'd79: o_st_field = 6'(GPU_ST_COMBINE_OPERAND_ALPHA_1);
+          7'd80: o_st_field = 6'(GPU_ST_COMBINE_SCALE_1);
+          7'd81: o_st_field = 6'(GPU_ST_TEXGEN_ENABLE_0);
+          7'd82: o_st_field = 6'(GPU_ST_TEXGEN_MODE_0);
+          7'd83: o_st_field = 6'(GPU_ST_TEXGEN_MODE_1);
           default: o_st_field = 6'(GPU_ST_STENCIL_WMASK);
         endcase
       end
@@ -1447,6 +1725,21 @@ module gpu_raster #(
       texenv1_q <= GL_MODULATE;
       texenvc0_q <= 24'h0;
       texenvc1_q <= 24'h0;
+      combine_mode_0_q <= {16'h0, 8'h01, 8'h01};
+      combine_src_rgb_0_q <= {8'h76, 8'h77, 8'h02};
+      combine_src_alpha_0_q <= {8'h76, 8'h77, 8'h02};
+      combine_operand_rgb_0_q <= {8'h00, 8'h00, 8'h00};
+      combine_operand_alpha_0_q <= {8'h02, 8'h02, 8'h02};
+      combine_scale_0_q <= 32'h0;
+      combine_mode_1_q <= {16'h0, 8'h01, 8'h01};
+      combine_src_rgb_1_q <= {8'h76, 8'h77, 8'h02};
+      combine_src_alpha_1_q <= {8'h76, 8'h77, 8'h02};
+      combine_operand_rgb_1_q <= {8'h00, 8'h00, 8'h00};
+      combine_operand_alpha_1_q <= {8'h02, 8'h02, 8'h02};
+      combine_scale_1_q <= 32'h0;
+      texgen_en_q <= 2'h0;
+      texgen_mode_0_q <= GL_SPHERE;
+      texgen_mode_1_q <= GL_SPHERE;
       tex0_q <= 32'h0;
       fetch1_q <= 1'b0;
       setup_phase_q <= 1'b0;
@@ -1624,10 +1917,25 @@ module gpu_raster #(
             7'd67: texenvc1_q[23:16] <= to_ref(q_cfg);
             7'd68: begin
             end
+            7'd69: combine_mode_0_q <= i_st_value;
+            7'd70: combine_src_rgb_0_q <= i_st_value;
+            7'd71: combine_src_alpha_0_q <= i_st_value;
+            7'd72: combine_operand_rgb_0_q <= i_st_value;
+            7'd73: combine_operand_alpha_0_q <= i_st_value;
+            7'd74: combine_scale_0_q <= i_st_value;
+            7'd75: combine_mode_1_q <= i_st_value;
+            7'd76: combine_src_rgb_1_q <= i_st_value;
+            7'd77: combine_src_alpha_1_q <= i_st_value;
+            7'd78: combine_operand_rgb_1_q <= i_st_value;
+            7'd79: combine_operand_alpha_1_q <= i_st_value;
+            7'd80: combine_scale_1_q <= i_st_value;
+            7'd81: texgen_en_q <= i_st_value[1:0];
+            7'd82: texgen_mode_0_q <= i_st_value;
+            7'd83: texgen_mode_1_q <= i_st_value;
             default: begin
             end
           endcase
-          if (cfg_q == 7'd68) begin
+          if (cfg_q == 7'd83) begin
             state_q <= S_VREQ;
           end else begin
             cfg_q <= cfg_q + 7'd1;

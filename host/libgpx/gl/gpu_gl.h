@@ -42,9 +42,34 @@ typedef struct {
   GLenum stencil_zfail;
   GLenum stencil_zpass;
   GLenum texenv_mode[2];
-  GLenum texgen_mode;
-  GLboolean texgen_s;
-  GLboolean texgen_t;
+  /* Per-unit texture environment combine state. combine_rgb/combine_alpha
+   * select the combine function; source and operand select the RGB/alpha
+   * arguments; rgb_scale/alpha_scale apply the 1/2/4 factor. texenv_color
+   * holds the GL_TEXTURE_ENV_COLOR constant color per unit. */
+  GLenum combine_rgb[2];
+  GLenum combine_alpha[2];
+  GLenum source0_rgb[2];
+  GLenum source1_rgb[2];
+  GLenum source2_rgb[2];
+  GLenum source0_alpha[2];
+  GLenum source1_alpha[2];
+  GLenum source2_alpha[2];
+  GLenum operand0_rgb[2];
+  GLenum operand1_rgb[2];
+  GLenum operand2_rgb[2];
+  GLenum operand0_alpha[2];
+  GLenum operand1_alpha[2];
+  GLenum operand2_alpha[2];
+  GLfloat rgb_scale[2];
+  GLfloat alpha_scale[2];
+  GLfloat texenv_color[2][4];
+  /* Per-unit texture generation state. texgen_enable gates sphere/EYE_LINEAR
+   * texgen per unit; texgen_mode selects the generation mode; the plane
+   * coefficients supply the object/eye linear coefficients when used. */
+  GLboolean texgen_enable[2];
+  GLenum texgen_mode[2];
+  GLfloat texgen_s_plane[2][4];
+  GLfloat texgen_t_plane[2][4];
   GLfloat alpha_ref;
   GLenum fog_mode;
   GLfloat fog_density;
@@ -79,7 +104,9 @@ typedef struct {
   GLint unpack_alignment;
   GLbitfield client_state;
   uint32_t serial;
-  uint8_t mat_dirty;
+  uint8_t mat_dirty;      /* bit 0: MVP dirty (MV or PROJ changed) */
+  uint8_t mv_dirty;       /* modelview matrix needs re-emit */
+  uint8_t nrm_dirty;      /* inverse-transpose normal matrix needs re-emit */
   uint8_t texmat_dirty;
   GLenum error;
 } gpu_state;
@@ -152,6 +179,7 @@ void gpu_emit_pending(void);
 void gpu_mat_identity(float *m);
 void gpu_mat_mul(float *out, const float *a, const float *b);
 void gpu_mat_mvp(float *out);
+void gpu_mat_inverse_transpose(float *out, const float *m);
 float *gpu_matrix_current(void);
 int *gpu_matrix_depth(void);
 float *gpu_matrix_stack(void);

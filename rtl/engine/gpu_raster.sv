@@ -88,6 +88,8 @@ module gpu_raster #(
   localparam logic [4:0] S_CRD    = 5'd23;
   localparam logic [4:0] S_STEST  = 5'd24;
   localparam logic [4:0] S_SWR    = 5'd25;
+  localparam logic [4:0] S_LOAD_MV = 5'd26;
+  localparam logic [4:0] S_LOAD_NRM = 5'd27;
 
   localparam logic [31:0] GL_NEVER    = 32'h0000_0200;
   localparam logic [31:0] GL_LESS     = 32'h0000_0201;
@@ -138,12 +140,13 @@ module gpu_raster #(
   logic [1:0]  vseq_q;
   logic [2:0]  vphase_q;
   logic        done_q;
+  logic [3:0]  mat_load_q;
 
   logic [3:0]  job_mask_q;
   logic [31:0] ja_vaddr_q [0:4];
   logic [31:0] ja_info_q [0:4];
 
-  logic signed [31:0] mat_q [0:15];
+  logic signed [31:0] mat_q [0:47];
   logic signed [31:0] vp_x_q;
   logic signed [31:0] vp_y_q;
   logic signed [31:0] vp_w_q;
@@ -244,6 +247,7 @@ module gpu_raster #(
   logic [31:0] pcol_raw_q;
   logic signed [31:0] puv_q [0:1];
   logic signed [31:0] puv1_q [0:1];
+  logic signed [31:0] pnrm_q [0:3];
   logic [2:0]  mac_q;
   logic signed [63:0] pacc_q [0:3];
   logic signed [63:0] mac_prod [0:3];
@@ -1457,6 +1461,10 @@ module gpu_raster #(
           7'd83: o_st_field = 6'(GPU_ST_TEXGEN_MODE_1);
           default: o_st_field = 6'(GPU_ST_STENCIL_WMASK);
         endcase
+      end else if (state_q == S_LOAD_MV) begin
+        o_mat_addr = 6'd48 + mat_load_q;
+      end else if (state_q == S_LOAD_NRM) begin
+        o_mat_addr = 6'd64 + mat_load_q;
       end
     end
   end
@@ -1662,7 +1670,7 @@ module gpu_raster #(
         ja_vaddr_q[a] <= 32'h0;
         ja_info_q[a]  <= 32'h0;
       end
-      for (int unsigned m = 0; m < 16; m++) begin
+      for (int unsigned m = 0; m < 48; m++) begin
         mat_q[m] <= 32'sd0;
       end
       vp_x_q <= 32'sd0;
@@ -1936,7 +1944,8 @@ module gpu_raster #(
             end
           endcase
           if (cfg_q == 7'd83) begin
-            state_q <= S_VREQ;
+            mat_load_q <= 4'd0;
+            state_q <= S_LOAD_MV;
           end else begin
             cfg_q <= cfg_q + 7'd1;
           end
@@ -1992,6 +2001,7 @@ module gpu_raster #(
             rd_req <= 1'b1;
             rd_req_addr <= a_nrm_c;
             rd_req_beats <= nrm_beats_c;
+            pos_off_q <= a_nrm_c[2:0];
             state_q <= S_VWAIT;
           end else begin
             vphase_q <= 3'd5;
@@ -2019,6 +2029,12 @@ module gpu_raster #(
             3'd3: begin
               puv1_q[0] <= qu_tex1;
               puv1_q[1] <= qv_tex1;
+            end
+            3'd4: begin
+              pnrm_q[0] <= qx_pos;
+              pnrm_q[1] <= qy_pos;
+              pnrm_q[2] <= qz_pos;
+              pnrm_q[3] <= 32'sd65_536;
             end
             default: begin
             end
@@ -2385,6 +2401,22 @@ module gpu_raster #(
       end else if (state_q == S_FINISH) begin
         done_q <= 1'b1;
         state_q <= S_IDLE;
+      end else if (state_q == S_LOAD_MV) begin
+        if (mat_load_q == 4'd15) begin
+          mat_load_q <= 4'd0;
+          state_q <= S_LOAD_NRM;
+        end else begin
+          mat_load_q <= mat_load_q + 4'd1;
+        end
+        mat_q[16 + mat_load_q] <= $signed(i_mat_value);
+      end else if (state_q == S_LOAD_NRM) begin
+        if (mat_load_q == 4'd15) begin
+          mat_load_q <= 4'd0;
+          state_q <= S_VREQ;
+        end else begin
+          mat_load_q <= mat_load_q + 4'd1;
+        end
+        mat_q[32 + mat_load_q] <= $signed(i_mat_value);
       end
     end
   end

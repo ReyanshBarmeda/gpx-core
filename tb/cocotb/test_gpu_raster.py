@@ -1,3 +1,6 @@
+# Cocotb tests for gpu_raster. Includes a Python reference rasterizer
+# that mirrors the RTL fixed-point math and attribute layout.
+
 import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import RisingEdge, Timer
@@ -11,6 +14,7 @@ FB_BASE = 0x0000
 Z_BASE = 0x4000
 VBO_BASE = 0x8000
 TEX_BASE = 0xA000
+TEX1_BASE = 0xB000
 
 GL_NEVER = 0x0200
 GL_LESS = 0x0201
@@ -42,6 +46,10 @@ GL_ONE_MINUS_DST_COLOR = 0x0307
 GL_SRC_ALPHA_SATURATE = 0x0308
 GL_KEEP = 0x1E00
 GL_REPLACE = 0x1E01
+GL_MODULATE = 0x2100
+GL_DECAL = 0x2101
+GL_BLEND = 0x0BE2
+GL_ADD = 0x0104
 GL_INCR = 0x1E02
 GL_DECR = 0x1E03
 GL_INVERT = 0x150A
@@ -140,6 +148,41 @@ def mod8(a, b):
 
 def div255(x):
     return (x + 1 + (x >> 8)) >> 8
+
+
+def mix8(a, b, f):
+    t = a * (255 - f) + b * f
+    return (t + 1 + (t >> 8)) >> 8
+
+
+def add8(a, b):
+    return min(a + b, 255)
+
+
+def env_apply(mode, c, t, ec):
+    cr = c & 0xFF
+    cg = (c >> 8) & 0xFF
+    cb = (c >> 16) & 0xFF
+    ca = (c >> 24) & 0xFF
+    tr = t & 0xFF
+    tg = (t >> 8) & 0xFF
+    tb = (t >> 16) & 0xFF
+    ta = (t >> 24) & 0xFF
+    er = ec & 0xFF
+    eg = (ec >> 8) & 0xFF
+    eb = (ec >> 16) & 0xFF
+    if mode == GL_REPLACE:
+        r, g, b, a = tr, tg, tb, ta
+    elif mode == GL_ADD:
+        r, g, b, a = add8(cr, tr), add8(cg, tg), add8(cb, tb), mod8(ca, ta)
+    elif mode == GL_DECAL:
+        r, g, b, a = mix8(cr, tr, ta), mix8(cg, tg, ta), mix8(cb, tb, ta), ca
+    elif mode == GL_BLEND:
+        r, g, b, a = mix8(cr, er, tr), mix8(cg, eg, tg), mix8(cb, eb, tb), \
+                     mod8(ca, ta)
+    else:
+        r, g, b, a = mod8(cr, tr), mod8(cg, tg), mod8(cb, tb), mod8(ca, ta)
+    return r | (g << 8) | (b << 16) | (a << 24)
 
 
 def blend_factor(mode, sc, dc, sa, da, src_side):
@@ -303,7 +346,15 @@ def raster_tri(vx, vy, vz, vc, vu, vv, vf, depth_test, depth_func, depth_mask,
                fog=0, fog_mode=GL_LINEAR, fog_color=(0.0, 0.0, 0.0, 0.0),
                stencil_test=0, stencil_func=GL_ALWAYS, stencil_ref=0,
                stencil_mask=0xFF, stencil_fail=GL_KEEP, stencil_zfail=GL_KEEP,
-               stencil_zpass=GL_KEEP, stencil_wmask=0xFF):
+               stencil_zpass=GL_KEEP, stencil_wmask=0xFF,
+               vu1=None, vv1=None, tex1=None, tex1_w=0, tex1_h=0,
+               tex1_wrap_s=0, tex1_wrap_t=0,
+               texenv0=GL_MODULATE, texenv1=GL_MODULATE,
+               texenvc0=(0.0, 0.0, 0.0, 0.0), texenvc1=(0.0, 0.0, 0.0, 0.0)):
+    if vu1 is None:
+        vu1 = [0, 0, 0]
+    if vv1 is None:
+        vv1 = [0, 0, 0]
     std_area = i64((vx[1] - vx[0]) * (vy[2] - vy[0]) -
                    (vx[2] - vx[0]) * (vy[1] - vy[0]))
     area = i64(-std_area)
@@ -350,14 +401,16 @@ def raster_tri(vx, vy, vz, vc, vu, vv, vf, depth_test, depth_func, depth_mask,
     attrs = []
     for i in range(3):
         attrs.append([vz[i], vc[i][0], vc[i][1], vc[i][2], vc[i][3],
-                      vu[i], vv[i], vf[i]])
+                      vu[i], vv[i], vf[i], vu1[i], vv1[i]])
     fog_on = fog and fog_mode == GL_LINEAR
     fogc = pack_color(tuple(color_u8(c) for c in fog_color))
-    agx = [0] * 8
-    agy = [0] * 8
-    arow = [0] * 8
-    acur = [0] * 8
-    for a in range(8):
+    ec0 = pack_color(tuple(color_u8(c) for c in texenvc0))
+    ec1 = pack_color(tuple(color_u8(c) for c in texenvc1))
+    agx = [0] * 10
+    agy = [0] * 10
+    arow = [0] * 10
+    acur = [0] * 10
+    for a in range(10):
         d1 = sat32(attrs[1][a] - attrs[0][a])
         d2 = sat32(attrs[2][a] - attrs[0][a])
         agx[a] = grad32(g1x, g2x, d1, d2)
@@ -383,10 +436,16 @@ def raster_tri(vx, vy, vz, vc, vu, vv, vf, depth_test, depth_func, depth_mask,
                 iu = wrap_idx(su, tex_w, wrap_s)
                 iv = wrap_idx(sv, tex_h, wrap_t)
                 tr, tg, tb, ta = tex[iv * tex_w + iu]
-                color = (mod8(color >> 24, ta) << 24) | \
-                        (mod8((color >> 16) & 0xFF, tb) << 16) | \
-                        (mod8((color >> 8) & 0xFF, tg) << 8) | \
-                        mod8(color & 0xFF, tr)
+                t0 = (ta << 24) | (tb << 16) | (tg << 8) | tr
+                color = env_apply(texenv0, color, t0, ec0)
+            if tex1 is not None:
+                su = (acur[8] * tex1_w) >> 16
+                sv = (acur[9] * tex1_h) >> 16
+                iu = wrap_idx(su, tex1_w, tex1_wrap_s)
+                iv = wrap_idx(sv, tex1_h, tex1_wrap_t)
+                tr, tg, tb, ta = tex1[iv * tex1_w + iu]
+                t1 = (ta << 24) | (tb << 16) | (tg << 8) | tr
+                color = env_apply(texenv1, color, t1, ec1)
             if fog_on:
                 color = fog_px(color, fogc, acur[7])
             keep = not alpha_test or alpha_pass((color >> 24) & 0xFF, alpha_func, aref)
@@ -433,7 +492,7 @@ def raster_tri(vx, vy, vz, vc, vu, vv, vf, depth_test, depth_func, depth_mask,
                 break
             px = mnx
             py += 1
-            na = [i64(arow[a] + agy[a]) for a in range(8)]
+            na = [i64(arow[a] + agy[a]) for a in range(10)]
             acur = list(na)
             arow = na
             nr = [i64(rowe[e] + incy[e]) for e in range(3)]
@@ -441,7 +500,7 @@ def raster_tri(vx, vy, vz, vc, vu, vv, vf, depth_test, depth_func, depth_mask,
             rowe = nr
         else:
             px += 1
-            acur = [i64(acur[a] + agx[a]) for a in range(8)]
+            acur = [i64(acur[a] + agx[a]) for a in range(10)]
             cure = [i64(cure[e] + incx[e]) for e in range(3)]
     return
 
@@ -455,7 +514,10 @@ def render(verts, matrix, viewport, depth_range, depth_test, depth_func, depth_m
            fog_range=(0.0, 1.0),
            stencil_test=0, stencil_func=GL_ALWAYS, stencil_ref=0,
            stencil_mask=0xFF, stencil_fail=GL_KEEP, stencil_zfail=GL_KEEP,
-           stencil_zpass=GL_KEEP, stencil_wmask=0xFF):
+           stencil_zpass=GL_KEEP, stencil_wmask=0xFF,
+           tex1=None, tex1_w=0, tex1_h=0, tex1_wrap_s=0, tex1_wrap_t=0,
+           texenv0=GL_MODULATE, texenv1=GL_MODULATE,
+           texenvc0=(0.0, 0.0, 0.0, 0.0), texenvc1=(0.0, 0.0, 0.0, 0.0)):
     q = [f2q(e) for e in matrix]
     near = f2q(depth_range[0])
     far = f2q(depth_range[1])
@@ -468,9 +530,13 @@ def render(verts, matrix, viewport, depth_range, depth_test, depth_func, depth_m
         vc = [None, None, None]
         vu = [0, 0, 0]
         vv = [0, 0, 0]
+        vu1 = [0, 0, 0]
+        vv1 = [0, 0, 0]
         vf = [65536, 65536, 65536]
         bad = False
-        for i, (x, y, z, r, g, b, a, u, v) in enumerate(verts[t0:t0 + 3]):
+        for i, vert in enumerate(verts[t0:t0 + 3]):
+            x, y, z, r, g, b, a, u, v = vert[:9]
+            u1, v1 = (vert[9], vert[10]) if len(vert) >= 11 else (0.0, 0.0)
             pv = [f2q(x), f2q(y), f2q(z), 65536]
             acc = [0, 0, 0, 0]
             for k in range(4):
@@ -501,6 +567,8 @@ def render(verts, matrix, viewport, depth_range, depth_test, depth_func, depth_m
             vc[i] = (r << 16, g << 16, b << 16, a << 16)
             vu[i] = f2q(u)
             vv[i] = f2q(v)
+            vu1[i] = f2q(u1)
+            vv1[i] = f2q(v1)
         if bad:
             continue
         raster_tri(vx, vy, vz, vc, vu, vv, vf, depth_test, depth_func, depth_mask,
@@ -509,7 +577,11 @@ def render(verts, matrix, viewport, depth_range, depth_test, depth_func, depth_m
                    blend, blend_src, blend_dst, alpha_test, alpha_func, alpha_ref,
                    fog, fog_mode, fog_color,
                    stencil_test, stencil_func, stencil_ref, stencil_mask,
-                   stencil_fail, stencil_zfail, stencil_zpass, stencil_wmask)
+                   stencil_fail, stencil_zfail, stencil_zpass, stencil_wmask,
+                   vu1=vu1, vv1=vv1, tex1=tex1, tex1_w=tex1_w, tex1_h=tex1_h,
+                   tex1_wrap_s=tex1_wrap_s, tex1_wrap_t=tex1_wrap_t,
+                   texenv0=texenv0, texenv1=texenv1,
+                   texenvc0=texenvc0, texenvc1=texenvc1)
     return fb
 
 
@@ -566,7 +638,10 @@ async def configure(dut, viewport=(0, 0, 64, 48), depth_range=(0.0, 1.0),
                     stencil_test=0, stencil_func=GL_ALWAYS, stencil_ref=0,
                     stencil_mask=0xFF, stencil_fail=GL_KEEP,
                     stencil_zfail=GL_KEEP, stencil_zpass=GL_KEEP,
-                    stencil_wmask=0xFF):
+                    stencil_wmask=0xFF, tex1_enable=0, tex1_bind=0,
+                    texenv0=GL_MODULATE, texenv1=GL_MODULATE,
+                    texenvc0=(0.0, 0.0, 0.0, 0.0),
+                    texenvc1=(0.0, 0.0, 0.0, 0.0)):
     if matrix is None:
         matrix = [1.0 if i % 5 == 0 else 0.0 for i in range(16)]
     for i in range(16):
@@ -585,6 +660,12 @@ async def configure(dut, viewport=(0, 0, 64, 48), depth_range=(0.0, 1.0),
         0x0F: list(scissor),
         0x20: [tex_enable],
         0x26: [tex_bind],
+        0x21: [tex1_enable],
+        0x27: [tex1_bind],
+        0x22: [texenv0],
+        0x23: [texenv1],
+        0x28: [struct.unpack("<I", struct.pack("<f", c))[0] for c in texenvc0],
+        0x29: [struct.unpack("<I", struct.pack("<f", c))[0] for c in texenvc1],
         0x01: [blend],
         0x05: [blend_src],
         0x06: [blend_dst],
@@ -611,16 +692,24 @@ def pack_batch(verts):
     pos = b"".join(struct.pack("<fff", v[0], v[1], v[2]) for v in verts)
     col = b"".join(bytes([v[3], v[4], v[5], v[6]]) for v in verts)
     uv = b"".join(struct.pack("<ff", v[7], v[8]) for v in verts)
+    uv1 = b"".join(
+        struct.pack("<ff", v[9], v[10]) if len(v) >= 11 else struct.pack("<ff", 0.0, 0.0)
+        for v in verts
+    )
     base = VBO_BASE
-    return base, pos, col, uv
+    return base, pos, col, uv, uv1
 
 
 async def load_batch(dut, verts):
-    base, pos, col, uv = pack_batch(verts)
+    base, pos, col, uv, uv1 = pack_batch(verts)
+    col_addr = base + len(pos)
+    uv_addr = col_addr + len(col)
+    uv1_addr = uv_addr + len(uv)
     await write_bytes(dut, base, pos)
-    await write_bytes(dut, base + len(pos), col)
-    await write_bytes(dut, base + len(pos) + len(col), uv)
-    return base + len(pos), base + len(pos) + len(col)
+    await write_bytes(dut, col_addr, col)
+    await write_bytes(dut, uv_addr, uv)
+    await write_bytes(dut, uv1_addr, uv1)
+    return col_addr, uv_addr, uv1_addr
 
 
 async def draw(dut, vaddr, count, mask, prim=GL_TRIANGLES):
@@ -636,7 +725,7 @@ async def draw(dut, vaddr, count, mask, prim=GL_TRIANGLES):
     dut.job_info0.value = 12 | (3 << 16) | (3 << 20)
     dut.job_info1.value = 4 | (0 << 16) | (4 << 20)
     dut.job_info2.value = 8 | (3 << 16) | (2 << 20)
-    dut.job_info3.value = 0
+    dut.job_info3.value = 8 | (3 << 16) | (2 << 20)
     dut.job_info4.value = 0
     dut.job_valid.value = 1
     for _ in range(200):
@@ -704,6 +793,10 @@ async def start(dut):
     dut.tex_wh.value = 0
     dut.tex_fmt.value = 0
     dut.tex_sampler.value = 0
+    dut.tex1_wh.value = 0
+    dut.tex1_fmt.value = 0
+    dut.tex1_sampler.value = 0
+    dut.tex1_handle.value = 0
     for _ in range(3):
         await RisingEdge(dut.clk)
     dut.rst_n.value = 1
@@ -783,15 +876,15 @@ async def check_zmem(dut, exp, tag):
         raise AssertionError("%s mismatches=%d first=%r" % (tag, len(bad), bad[:6]))
 
 
-async def draw_verts(dut, verts, mask=0x7):
-    va, vb = await load_batch(dut, verts)
-    await draw(dut, [VBO_BASE, va, vb], len(verts), mask)
+async def draw_verts(dut, verts, mask=0xF):
+    va, vb, vc = await load_batch(dut, verts)
+    await draw(dut, [VBO_BASE, va, vb, vc], len(verts), mask)
 
 
-def quad_verts(uv=(0.0, 0.0, 2.0, 2.0), z=0.0):
+def quad_verts(uv=(0.0, 0.0, 2.0, 2.0), z=0.0, uv1=None):
     u0, v0, u1, v1 = uv
     c = (255, 255, 255, 255)
-    return [
+    verts = [
         (-0.8, -0.8, z, *c, u0, v0),
         (0.8, -0.8, z, *c, u1, v0),
         (0.8, 0.8, z, *c, u1, v1),
@@ -799,6 +892,12 @@ def quad_verts(uv=(0.0, 0.0, 2.0, 2.0), z=0.0):
         (0.8, 0.8, z, *c, u1, v1),
         (-0.8, 0.8, z, *c, u0, v1),
     ]
+    if uv1 is None:
+        return verts
+    s0, t0, s1, t1 = uv1
+    coords = [(s0, t0), (s1, t0), (s1, t1),
+              (s0, t0), (s1, t1), (s0, t1)]
+    return [v + c for v, c in zip(verts, coords)]
 
 
 TEXELS = [(i * 16, 255 - i * 16, (i * 37) & 0xFF, 255) for i in range(16)]
@@ -1169,4 +1268,89 @@ async def stencil_ops_clamp_wrap(dut):
                      (0, 0, 64, 48), fb, zb, **kw)
         await check_frame(dut, exp, "stencil-op-%x" % op)
         await check_zmem(dut, zb, "stencil-op-%x-z" % op)
+
+
+TEXELS1 = [
+    (10, 20, 30, 255),
+    (40, 50, 60, 128),
+    (70, 80, 90, 255),
+    (100, 110, 120, 200),
+]
+
+
+@cocotb.test()
+async def second_texture_unit_modulate(dut):
+    await start(dut)
+    data = b"".join(bytes(t) for t in TEXELS)
+    await write_bytes(dut, TEX_BASE, data)
+    await write_bytes(dut, TEX1_BASE, b"".join(bytes(t) for t in TEXELS1))
+    dut.tex_wh.value = 4 | (4 << 16)
+    dut.tex_fmt.value = 1
+    dut.tex_sampler.value = 0
+    dut.tex1_wh.value = 2 | (2 << 16)
+    dut.tex1_fmt.value = 1
+    dut.tex1_sampler.value = (2 << 8) | (2 << 10)
+    dut.tex1_handle.value = TEX1_BASE
+
+    verts = quad_verts((0.0, 0.0, 2.0, 2.0), uv1=(-0.5, -0.5, 1.5, 1.5))
+    kw = dict(tex=TEXELS, tex_w=4, tex_h=4, wrap_s=0, wrap_t=0)
+    kw1 = dict(tex1=TEXELS1, tex1_w=2, tex1_h=2,
+               tex1_wrap_s=2, tex1_wrap_t=2)
+
+    await configure(dut, tex_enable=1, tex_bind=TEX_BASE,
+                    tex1_enable=1, tex1_bind=TEX1_BASE,
+                    texenv0=GL_MODULATE, texenv1=GL_MODULATE)
+    await draw_verts(dut, verts)
+    fb = {}
+    exp = render(verts, IDENTITY, (0, 0, 64, 48), (0.0, 1.0), 0,
+                 GL_LESS, 1, 0, GL_CULL_BACK, GL_CCW, 0, (0, 0, 64, 48),
+                 fb, {}, **kw, **kw1)
+    assert len(exp) > 0
+    await check_frame(dut, exp, "unit1-modulate")
+
+    await configure(dut, tex_enable=1, tex_bind=TEX_BASE,
+                    tex1_enable=1, tex1_bind=TEX1_BASE,
+                    texenv0=GL_REPLACE, texenv1=GL_ADD)
+    await draw_verts(dut, verts)
+    fb = {}
+    exp = render(verts, IDENTITY, (0, 0, 64, 48), (0.0, 1.0), 0,
+                 GL_LESS, 1, 0, GL_CULL_BACK, GL_CCW, 0, (0, 0, 64, 48),
+                 fb, {}, **kw, **kw1, texenv0=GL_REPLACE, texenv1=GL_ADD)
+    await check_frame(dut, exp, "unit1-add")
+
+    await configure(dut, tex_enable=0, tex_bind=0,
+                    tex1_enable=1, tex1_bind=TEX1_BASE,
+                    texenv1=GL_MODULATE)
+    verts1 = quad_verts((0.0, 0.0, 1.0, 1.0), uv1=(-0.5, -0.5, 1.5, 1.5))
+    await draw_verts(dut, verts1, mask=0xB)
+    fb = {}
+    exp = render(verts1, IDENTITY, (0, 0, 64, 48), (0.0, 1.0), 0,
+                 GL_LESS, 1, 0, GL_CULL_BACK, GL_CCW, 0, (0, 0, 64, 48),
+                 fb, {}, **kw1)
+    assert len(exp) > 0
+    await check_frame(dut, exp, "unit1-only")
+
+
+@cocotb.test()
+async def texenv_modes(dut):
+    await start(dut)
+    tex = [(200, 100, 50, 128)] * 4
+    await write_bytes(dut, TEX_BASE, b"".join(bytes(t) for t in tex))
+    dut.tex_wh.value = 2 | (2 << 16)
+    dut.tex_fmt.value = 1
+    dut.tex_sampler.value = 0
+    verts = solid_quad((140, 90, 210), 180, -0.8, -0.8, 0.8, 0.8)
+    ec = (0.2, 0.8, 0.4, 1.0)
+    for mode in (GL_MODULATE, GL_REPLACE, GL_ADD, GL_DECAL, GL_BLEND):
+        await configure(dut, tex_enable=1, tex_bind=TEX_BASE,
+                        texenv0=mode, texenvc0=ec)
+        await draw_verts(dut, verts)
+        fb = {}
+        exp = render(verts, IDENTITY, (0, 0, 64, 48), (0.0, 1.0), 0,
+                     GL_LESS, 1, 0, GL_CULL_BACK, GL_CCW, 0,
+                     (0, 0, 64, 48), fb, {},
+                     tex=tex, tex_w=2, tex_h=2, wrap_s=0, wrap_t=0,
+                     texenv0=mode, texenvc0=ec)
+        assert len(exp) > 0, hex(mode)
+        await check_frame(dut, exp, "texenv-%x" % mode)
 

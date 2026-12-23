@@ -1,5 +1,8 @@
 `timescale 1ns/1ps
 
+// Cocotb test harness for gpu_raster with a small state/matrix RAM
+// and programmable texture metadata port.
+
 `default_nettype none
 
 module top_raster (
@@ -33,6 +36,10 @@ module top_raster (
   input  logic [31:0]  tex_wh,
   input  logic [31:0]  tex_fmt,
   input  logic [31:0]  tex_sampler,
+  input  logic [31:0]  tex1_wh,
+  input  logic [31:0]  tex1_fmt,
+  input  logic [31:0]  tex1_sampler,
+  input  logic [31:0]  tex1_handle,
   output logic         job_done
 );
 
@@ -66,6 +73,9 @@ module top_raster (
   logic [31:0]  mat_value;
   logic [31:0]  tex_handle;
   logic         tex_hit;
+  logic [31:0]  tex_sel_wh;
+  logic [31:0]  tex_sel_fmt;
+  logic [31:0]  tex_sel_sampler;
 
   logic [31:0]  mat_mem [0:15];
   logic [31:0]  st_mem [0:255];
@@ -84,6 +94,15 @@ module top_raster (
     mat_value = mat_mem[mat_addr[3:0]];
     st_value = st_mem[{st_field, st_index}];
     tex_hit = (tex_handle != 32'h0);
+    if (tex1_handle != 32'h0 && tex_handle == tex1_handle) begin
+      tex_sel_wh = tex1_wh;
+      tex_sel_fmt = tex1_fmt;
+      tex_sel_sampler = tex1_sampler;
+    end else begin
+      tex_sel_wh = tex_wh;
+      tex_sel_fmt = tex_fmt;
+      tex_sel_sampler = tex_sampler;
+    end
   end
 
   gpu_raster #(
@@ -97,9 +116,9 @@ module top_raster (
     .i_z_base(32'h0000_4000),
     .o_tex_handle(tex_handle),
     .i_tex_hit(tex_hit),
-    .i_tex_wh(tex_wh),
-    .i_tex_fmt(tex_fmt),
-    .i_tex_sampler(tex_sampler),
+    .i_tex_wh(tex_sel_wh),
+    .i_tex_fmt(tex_sel_fmt),
+    .i_tex_sampler(tex_sel_sampler),
     .i_draw_valid(job_valid),
     .o_draw_ready(job_ready),
     .i_draw_first(job_first),

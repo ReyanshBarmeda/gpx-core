@@ -14,7 +14,7 @@ static const char *const gpu_extensions = "GL_ARB_multitexture";
 
 static uint32_t fence_seq;
 
-void gpu1_gl_init(void)
+void gpx_gl_init(void)
 {
   gpu_cmd_init();
   gpu_state_init();
@@ -24,7 +24,7 @@ void gpu1_gl_init(void)
   fence_seq = 0;
 }
 
-void gpu1_present(void)
+void gpx_present(void)
 {
   gpu_emit_pending();
   fence_seq++;

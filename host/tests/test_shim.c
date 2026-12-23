@@ -1,10 +1,10 @@
 // Host-side unit tests for the shim: packet framing, state emission,
 // matrix math, textures, arrays, stencil, clear, and present/fence.
 
-#include "../libgpu1/gl/gpu_gl.h"
+#include "../libgpx/gl/gpu_gl.h"
 
 #ifdef __linux__
-#include "../libgpu1/gl/gpu_glx.h"
+#include "../libgpx/gl/gpu_glx.h"
 #endif
 
 #include <stdio.h>
@@ -132,7 +132,7 @@ static float as_float(uint32_t bits)
 
 static void reset_all(void)
 {
-  gpu1_gl_init();
+  gpx_gl_init();
   gpu_cmd_use_memory();
 }
 
@@ -357,7 +357,7 @@ static void test_determinism(void)
     glVertex3f((float)i, 0.0f, 0.5f);
   }
   glEnd();
-  gpu1_present();
+  gpx_present();
   a = (unsigned char *)malloc(1u << 16);
   memcpy(a, gpu_cmd_data(&len_a), len_a);
   (void)walk(p, 32);
@@ -370,7 +370,7 @@ static void test_determinism(void)
     glVertex3f((float)i, 0.0f, 0.5f);
   }
   glEnd();
-  gpu1_present();
+  gpx_present();
   b = gpu_cmd_data(&len_b);
   CHECK(len_a == len_b);
   CHECK(len_a > 0u);
@@ -383,7 +383,7 @@ static void test_present(void)
   packet p[16];
   unsigned n;
   reset_all();
-  gpu1_present();
+  gpx_present();
   n = walk(p, 16);
   CHECK(n >= 2u);
   CHECK(find(p, n, GPU_PKT_FENCE) >= 0);
@@ -495,7 +495,7 @@ static void test_texture_units(void)
   glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
   CHECK(g_gpu_state.tex_bound[0] == names[0]);
   CHECK(g_gpu_state.tex_bound[1] == names[1]);
-  gpu1_present();
+  gpx_present();
   n = walk(p, 128);
   CHECK(state_value(p, n, GPU_ST_TEXBIND_0, &bind0));
   CHECK(state_value(p, n, GPU_ST_TEXBIND_1, &bind1));

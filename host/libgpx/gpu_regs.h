@@ -2,8 +2,8 @@
 // texture formats, sampler encoding, and attribute ids defined in
 // rtl/common/gpu_pkg.sv. ci/regmap.py and ci/pktmap.py enforce parity.
 
-#ifndef GPU1_REGS_H
-#define GPU1_REGS_H
+#ifndef GPX_REGS_H
+#define GPX_REGS_H
 
 #include <stdint.h>
 

@@ -70,13 +70,13 @@ stream into RAM and drives the CSRs directly.
 | `rtl/dma`, `rtl/display` | DMA mover, VTG, scanout |
 | `rtl/engine` | Command processor, rasterizer, clear engine, math helpers |
 | `rtl/gpu_top.sv` | Top-level wiring and AXI master muxing |
-| `host/libgpu1` | Host shim, GL/GLX entry points, register mirror header |
+| `host/libgpx` | Host shim, GL/GLX entry points, register mirror header |
 | `host/tools` | Synthetic scene generator |
 | `host/tests` | Host-side shim tests |
 | `tb` | Verilator/Icarus harnesses and cocotb tests |
 | `ci` | Lint, simulation, host, and formal scripts |
 
-`rtl/common/gpu_pkg.sv` and `host/libgpu1/gpu_regs.h` are the two copies of the
+`rtl/common/gpu_pkg.sv` and `host/libgpx/gpu_regs.h` are the two copies of the
 register, packet, and state contract. `ci/regmap.py` and `ci/pktmap.py` fail if
 they drift apart.
 

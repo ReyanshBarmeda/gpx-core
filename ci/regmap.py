@@ -6,7 +6,7 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parent.parent
 sv = (root / "rtl" / "common" / "gpu_pkg.sv").read_text()
-hdr = (root / "host" / "libgpu1" / "gpu_regs.h").read_text()
+hdr = (root / "host" / "libgpx" / "gpu_regs.h").read_text()
 
 sv_regs = {}
 for name, val in re.findall(

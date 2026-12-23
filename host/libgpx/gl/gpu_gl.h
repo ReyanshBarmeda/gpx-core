@@ -177,7 +177,7 @@ void gpu_tex_emit_bindings(void);
 
 void gpu_array_init(void);
 
-void gpu1_gl_init(void);
-void gpu1_present(void);
+void gpx_gl_init(void);
+void gpx_present(void);
 
 #endif

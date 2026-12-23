@@ -86,7 +86,7 @@ void glXSwapBuffers(Display *dpy, GLXDrawable drawable)
 {
   (void)dpy;
   (void)drawable;
-  gpu1_present();
+  gpx_present();
 }
 
 Bool glXQueryExtension(Display *dpy, int *errorBase, int *eventBase)
@@ -125,7 +125,7 @@ const char *glXGetClientString(Display *dpy, int name)
   (void)dpy;
   switch (name) {
   case GLX_VENDOR:
-    return "gpu1";
+    return "gpx-core";
   case GLX_VERSION:
     return "1.4";
   case GLX_EXTENSIONS:

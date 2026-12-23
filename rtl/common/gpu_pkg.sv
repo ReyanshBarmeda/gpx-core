@@ -2,7 +2,7 @@
 
 // Shared RTL constants for CSR offsets, packet opcodes, state fields,
 // texture formats, and sampler encoding. Keep in sync with
-// host/libgpu1/gpu_regs.h; ci/regmap.py and ci/pktmap.py enforce parity.
+// host/libgpx/gpu_regs.h; ci/regmap.py and ci/pktmap.py enforce parity.
 
 package gpu_pkg;
 

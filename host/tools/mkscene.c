@@ -1,7 +1,7 @@
 // Generates the synthetic benchmark scene stream through the real
 // shim (no hand-built packets) into host/build/scene.bin.
 
-#include "../libgpu1/gl/gpu_gl.h"
+#include "../libgpx/gl/gpu_gl.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -262,7 +262,7 @@ int main(int argc, char **argv)
     return 1;
   }
 
-  gpu1_gl_init();
+  gpx_gl_init();
   if (gpu_cmd_open_file(path) != 0) {
     fprintf(stderr, "cannot open %s\n", path);
     return 1;
@@ -312,7 +312,7 @@ int main(int argc, char **argv)
     return 1;
   }
 
-  gpu1_present();
+  gpx_present();
   words = gpu_cmd_words();
   packets = gpu_cmd_packets();
   gpu_cmd_close();

@@ -144,7 +144,7 @@ module gpu_top
   logic [5:0]  cmd_st_field;
   logic [1:0]  cmd_st_index;
   logic [31:0] cmd_st_value;
-  logic [5:0]  cmd_mat_addr;
+  logic [6:0]  cmd_mat_addr;
   logic [31:0] cmd_mat_value;
   logic [31:0] cmd_tex_handle;
   logic        cmd_tex_hit;

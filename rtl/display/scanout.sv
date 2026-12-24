@@ -181,7 +181,7 @@ module scanout #(
         end
         ST_DATA: begin
           if (m_rvalid) begin
-            line_buf[fetch_line[0]][wr_ptr] <= m_rdata;
+            line_buf[fetch_line[0]][wr_ptr[IDX_W-1:0]] <= m_rdata;
             wr_ptr     <= wr_ptr + 1'b1;
             fetch_left <= fetch_left - 1'b1;
             burst_left <= burst_left - 1'b1;

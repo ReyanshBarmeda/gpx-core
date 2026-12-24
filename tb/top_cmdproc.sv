@@ -40,7 +40,7 @@ module top_cmdproc (
   input  logic [5:0]   st_field,
   input  logic [1:0]   st_index,
   output logic [31:0]  st_value,
-  input  logic [5:0]   mat_addr,
+  input  logic [6:0]   mat_addr,
   output logic [31:0]  mat_value,
   input  logic [31:0]  tex_handle,
   output logic         tex_hit,

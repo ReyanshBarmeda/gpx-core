@@ -359,7 +359,10 @@ static void test_determinism(void)
   glEnd();
   gpx_present();
   a = (unsigned char *)malloc(1u << 16);
-  memcpy(a, gpu_cmd_data(&len_a), len_a);
+  {
+    const unsigned char *first = gpu_cmd_data(&len_a);
+    memcpy(a, first, len_a);
+  }
   (void)walk(p, 32);
   reset_all();
   glClearColor(0.1f, 0.2f, 0.3f, 1.0f);

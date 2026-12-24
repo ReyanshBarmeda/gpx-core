@@ -34,7 +34,7 @@ module gpu_raster #(
   output logic [5:0]   o_st_field,
   output logic [1:0]   o_st_index,
   input  logic [31:0]  i_st_value,
-  output logic [5:0]   o_mat_addr,
+  output logic [6:0]   o_mat_addr,
   input  logic [31:0]  i_mat_value,
   output logic [31:0]  m_araddr,
   output logic         m_arvalid,
@@ -108,6 +108,7 @@ module gpu_raster #(
   localparam logic [31:0] GL_CW       = 32'h0000_0900;
   localparam logic [31:0] GL_TRIANGLES = 32'h0000_0004;
   localparam logic [31:0] GL_LINEAR    = 32'h0000_2601;
+  localparam logic [31:0] GL_SPHERE_MAP = 32'h0000_2402;
   localparam logic [31:0] GL_MODULATE  = 32'h0000_2100;
   localparam logic [31:0] GL_DECAL     = 32'h0000_2101;
   localparam logic [31:0] GL_BLEND     = 32'h0000_0BE2;
@@ -257,13 +258,10 @@ module gpu_raster #(
   logic signed [63:0] mac_sum [0:3];
   logic signed [63:0] mac_prod_nrm [0:3];
   logic signed [63:0] mac_sum_nrm [0:3];
-  /* Accumulators for the modelview (eye-space position) and normal-matrix
-   * (eye-space normal) passes used by sphere texgen. */
-  logic signed [63:0] pacc_mv_q [0:3];
+  /* Accumulator for the normal-matrix (eye-space normal) pass used by
+   * sphere texgen. */
   logic signed [63:0] pacc_nrm_q [0:3];
-  logic signed [31:0] eye_pos_q [0:3];
   logic signed [31:0] eye_nrm_q [0:3];
-  logic [1:0]  mac_pass_q;
   logic signed [31:0] cx_q;
   logic signed [31:0] cy_q;
   logic signed [31:0] cz_q;
@@ -843,8 +841,8 @@ module gpu_raster #(
     a = color[31:24];
     case (operand)
       8'h00: combine_operand = color;
-      8'h01: combine_operand = {8'hFF - color[7:0], 8'hFF - color[15:8],
-                                8'hFF - color[23:16], 8'hFF - color[31:24]};
+      8'h01: combine_operand = {8'hFF - color[31:24], 8'hFF - color[23:16],
+                                8'hFF - color[15:8], 8'hFF - color[7:0]};
       8'h02: combine_operand = {a, a, a, a};
       8'h03: combine_operand = {8'hFF - a, 8'hFF - a, 8'hFF - a, 8'hFF - a};
       default: combine_operand = color;
@@ -853,7 +851,9 @@ module gpu_raster #(
 
   /* Evaluate the RGB combine function for one channel group. mode uses low 8 bits:
    * 0x01=REPLACE, 0x00=MODULATE, 0x04=ADD, 0x74=ADD_SIGNED, 0x75=INTERPOLATE,
-   * 0xE7=SUBTRACT. scale_enc: 0=1.0, 1=2.0, 2=4.0. */
+   * 0xE7=SUBTRACT. scale_enc: 0=1.0, 1=2.0, 2=4.0. The upper byte of each
+   * packed argument is reserved, so keep 32-bit ports and ignore it. */
+  /* verilator lint_off UNUSEDSIGNAL */
   function automatic logic [31:0] combine_rgb(
     input logic [7:0] mode,
     input logic [31:0] arg0,
@@ -862,7 +862,7 @@ module gpu_raster #(
     input logic [7:0] scale_enc
   );
     logic [7:0] r, g, b;
-    logic [8:0] s;
+    logic [9:0] t10;
     logic [15:0] p;
     begin
       case (mode)
@@ -878,20 +878,31 @@ module gpu_raster #(
           b = 8'((p + 16'd128 + (p >> 8)) >> 8);
         end
         8'h04: begin
-          s = 9'(arg0[7:0]) + 9'(arg1[7:0]);
-          r = (s >= 9'd255) ? 8'hFF : s[7:0];
-          s = 9'(arg0[15:8]) + 9'(arg1[15:8]);
-          g = (s >= 9'd255) ? 8'hFF : s[7:0];
-          s = 9'(arg0[23:16]) + 9'(arg1[23:16]);
-          b = (s >= 9'd255) ? 8'hFF : s[7:0];
+          t10 = 10'(arg0[7:0]) + 10'(arg1[7:0]);
+          r = (t10 >= 10'd255) ? 8'hFF : t10[7:0];
+          t10 = 10'(arg0[15:8]) + 10'(arg1[15:8]);
+          g = (t10 >= 10'd255) ? 8'hFF : t10[7:0];
+          t10 = 10'(arg0[23:16]) + 10'(arg1[23:16]);
+          b = (t10 >= 10'd255) ? 8'hFF : t10[7:0];
         end
         8'h74: begin
-          s = 9'(arg0[7:0]) + 9'(arg1[7:0]) - 9'd128;
-          r = (s[8] || s > 9'd255) ? ((s[8]) ? 8'h00 : 8'hFF) : s[7:0];
-          s = 9'(arg0[15:8]) + 9'(arg1[15:8]) - 9'd128;
-          g = (s[8] || s > 9'd255) ? ((s[8]) ? 8'h00 : 8'hFF) : s[7:0];
-          s = 9'(arg0[23:16]) + 9'(arg1[23:16]) - 9'd128;
-          b = (s[8] || s > 9'd255) ? ((s[8]) ? 8'h00 : 8'hFF) : s[7:0];
+          t10 = 10'(arg0[7:0]) + 10'(arg1[7:0]);
+          if (t10 < 10'd128) r = 8'h00;
+          else if (t10 >= 10'd383) r = 8'hFF;
+          else r = 8'(t10 - 10'd128);
+          t10 = 10'(arg0[15:8]) + 10'(arg1[15:8]);
+          if (t10 < 10'd128) g = 8'h00;
+          else if (t10 >= 10'd383) g = 8'hFF;
+          else g = 8'(t10 - 10'd128);
+          t10 = 10'(arg0[23:16]) + 10'(arg1[23:16]);
+          if (t10 < 10'd128) b = 8'h00;
+          else if (t10 >= 10'd383) b = 8'hFF;
+          else b = 8'(t10 - 10'd128);
+        end
+        8'hE7: begin
+          r = (arg0[7:0] <= arg1[7:0]) ? 8'h00 : 8'(arg0[7:0] - arg1[7:0]);
+          g = (arg0[15:8] <= arg1[15:8]) ? 8'h00 : 8'(arg0[15:8] - arg1[15:8]);
+          b = (arg0[23:16] <= arg1[23:16]) ? 8'h00 : 8'(arg0[23:16] - arg1[23:16]);
         end
         8'h75: begin
           logic [16:0] t;
@@ -908,20 +919,20 @@ module gpu_raster #(
       endcase
       case (scale_enc)
         8'd1: begin
-          s = 9'(r) << 1;
-          r = (s >= 9'd255) ? 8'hFF : s[7:0];
-          s = 9'(g) << 1;
-          g = (s >= 9'd255) ? 8'hFF : s[7:0];
-          s = 9'(b) << 1;
-          b = (s >= 9'd255) ? 8'hFF : s[7:0];
+          t10 = 10'(r) << 1;
+          r = (t10 >= 10'd255) ? 8'hFF : t10[7:0];
+          t10 = 10'(g) << 1;
+          g = (t10 >= 10'd255) ? 8'hFF : t10[7:0];
+          t10 = 10'(b) << 1;
+          b = (t10 >= 10'd255) ? 8'hFF : t10[7:0];
         end
         8'd2: begin
-          s = {1'b0, r} + {1'b0, r} + {1'b0, r} + {1'b0, r};
-          r = (s >= 9'd255) ? 8'hFF : s[7:0];
-          s = {1'b0, g} + {1'b0, g} + {1'b0, g} + {1'b0, g};
-          g = (s >= 9'd255) ? 8'hFF : s[7:0];
-          s = {1'b0, b} + {1'b0, b} + {1'b0, b} + {1'b0, b};
-          b = (s >= 9'd255) ? 8'hFF : s[7:0];
+          t10 = 10'(r) << 2;
+          r = (t10 >= 10'd255) ? 8'hFF : t10[7:0];
+          t10 = 10'(g) << 2;
+          g = (t10 >= 10'd255) ? 8'hFF : t10[7:0];
+          t10 = 10'(b) << 2;
+          b = (t10 >= 10'd255) ? 8'hFF : t10[7:0];
         end
         default: begin
         end
@@ -929,6 +940,7 @@ module gpu_raster #(
       combine_rgb = {8'h00, b, g, r};
     end
   endfunction
+  /* verilator lint_on UNUSEDSIGNAL */
 
   /* Evaluate the alpha combine function. */
   function automatic logic [7:0] combine_alpha(
@@ -938,7 +950,7 @@ module gpu_raster #(
     input logic [7:0] arg2,
     input logic [7:0] scale_enc
   );
-    logic [8:0] s;
+    logic [9:0] t10;
     logic [15:0] p;
     begin
       case (mode)
@@ -948,28 +960,31 @@ module gpu_raster #(
           combine_alpha = 8'((p + 16'd128 + (p >> 8)) >> 8);
         end
         8'h04: begin
-          s = 9'(arg0) + 9'(arg1);
-          combine_alpha = (s >= 9'd255) ? 8'hFF : s[7:0];
+          p = 16'(arg0) + 16'(arg1);
+          combine_alpha = (p >= 16'd255) ? 8'hFF : p[7:0];
         end
         8'h74: begin
-          s = 9'(arg0) + 9'(arg1) - 9'd128;
-          combine_alpha = (s[8] || s > 9'd255) ? ((s[8]) ? 8'h00 : 8'hFF) : s[7:0];
+          p = 16'(arg0) + 16'(arg1);
+          if (p < 16'd128) combine_alpha = 8'h00;
+          else if (p >= 16'd383) combine_alpha = 8'hFF;
+          else combine_alpha = 8'(p - 16'd128);
         end
         8'h75: begin
           logic [16:0] t;
           t = 17'(arg1) * 17'(8'hFF - arg2) + 17'(arg0) * 17'(arg2);
           combine_alpha = 8'((t + 17'd1 + (t >> 8)) >> 8);
         end
+        8'hE7: combine_alpha = (arg0 <= arg1) ? 8'h00 : 8'(arg0 - arg1);
         default: combine_alpha = arg0;
       endcase
       case (scale_enc)
         8'd1: begin
-          s = 9'(combine_alpha) << 1;
-          combine_alpha = (s >= 9'd255) ? 8'hFF : s[7:0];
+          t10 = 10'(combine_alpha) << 1;
+          combine_alpha = (t10 >= 10'd255) ? 8'hFF : t10[7:0];
         end
         8'd2: begin
-          s = {1'b0, combine_alpha} + {1'b0, combine_alpha} + {1'b0, combine_alpha} + {1'b0, combine_alpha};
-          combine_alpha = (s >= 9'd255) ? 8'hFF : s[7:0];
+          t10 = 10'(combine_alpha) << 2;
+          combine_alpha = (t10 >= 10'd255) ? 8'hFF : t10[7:0];
         end
         default: begin
         end
@@ -981,7 +996,9 @@ module gpu_raster #(
    * cmode = packed combine mode word [7:0]=combine_rgb,[15:8]=combine_alpha.
    * src_rgb = packed source RGB word. src_alpha = packed source alpha word.
    * opr_rgb = packed operand RGB word. opr_alpha = packed operand alpha word.
-   * scl = packed scale word [7:0]=rgb_scale,[15:8]=alpha_scale. */
+   * scl = packed scale word [7:0]=rgb_scale,[15:8]=alpha_scale.
+   * Reserved state bits stay in the 32-bit packed words. */
+  /* verilator lint_off UNUSEDSIGNAL */
   function automatic logic [31:0] combine_apply(
     input logic [31:0] cmode,
     input logic [31:0] src_rgb,
@@ -1015,10 +1032,11 @@ module gpu_raster #(
       a0 = combine_source(src_alpha[7:0], prev, texel, ec, primary)[31:24];
       a1 = combine_source(src_alpha[15:8], prev, texel, ec, primary)[31:24];
       a2 = combine_source(src_alpha[23:16], prev, texel, ec, primary)[31:24];
-      /* Operand transforms for alpha: replicate alpha then extract. */
-      o0 = combine_operand({24'h0, a0}, opr_alpha[7:0]);
-      o1 = combine_operand({24'h0, a1}, opr_alpha[15:8]);
-      o2 = combine_operand({24'h0, a2}, opr_alpha[23:16]);
+      /* Operand transforms for alpha: replicate alpha into every channel so
+       * both color-based and alpha-based operand selects pick the same value. */
+      o0 = combine_operand({4{a0}}, opr_alpha[7:0]);
+      o1 = combine_operand({4{a1}}, opr_alpha[15:8]);
+      o2 = combine_operand({4{a2}}, opr_alpha[23:16]);
       /* Alpha combine. */
       alpha_res = combine_alpha(cmode[15:8], o0[7:0], o1[7:0], o2[7:0], scl[15:8]);
 
@@ -1026,6 +1044,7 @@ module gpu_raster #(
       combine_apply = {alpha_res, rgb_res[23:16], rgb_res[15:8], rgb_res[7:0]};
     end
   endfunction
+  /* verilator lint_on UNUSEDSIGNAL */
 
   function automatic logic tex_meta_ok(
     input logic        hit,
@@ -1316,10 +1335,10 @@ module gpu_raster #(
   always_comb begin
     o_st_field = 6'h0;
     o_st_index = 2'h0;
-    o_mat_addr = 6'h0;
+    o_mat_addr = 7'h0;
     if (state_q == S_CFG) begin
       if (cfg_q < 7'd16) begin
-        o_mat_addr = cfg_q[5:0];
+        o_mat_addr = cfg_q;
       end else begin
         case (cfg_q)
           7'd16: begin
@@ -1469,18 +1488,18 @@ module gpu_raster #(
           7'd79: o_st_field = 6'(GPU_ST_COMBINE_OPERAND_ALPHA_1);
           7'd80: o_st_field = 6'(GPU_ST_COMBINE_SCALE_1);
           7'd81: o_st_field = 6'(GPU_ST_TEXGEN_ENABLE_0);
-          7'd82: o_st_field = 6'(GPU_ST_TEXGEN_MODE_0);
-          7'd83: o_st_field = 6'(GPU_ST_TEXGEN_MODE_1);
+          7'd82: o_st_field = 6'(GPU_ST_TEXGEN_ENABLE_1);
+          7'd83: o_st_field = 6'(GPU_ST_TEXGEN_MODE_0);
+          7'd84: o_st_field = 6'(GPU_ST_TEXGEN_MODE_1);
           default: o_st_field = 6'(GPU_ST_STENCIL_WMASK);
         endcase
       end
+    end else if (state_q == S_LOAD_MV) begin
+      o_mat_addr = 7'd48 + {3'b000, mat_load_q};
+    end else if (state_q == S_LOAD_NRM) begin
+      o_mat_addr = 7'd64 + {3'b000, mat_load_q};
     end
-  end else if (state_q == S_LOAD_MV) begin
-    o_mat_addr = 6'd48 + mat_load_q;
-  end else if (state_q == S_LOAD_NRM) begin
-    o_mat_addr = 6'd64 + mat_load_q;
   end
-end
 
   always_comb begin
     a_pos_c = ja_vaddr_q[0] + 32'(64'(next_idx_q) * 64'(ja_info_q[0][15:0]));
@@ -1500,18 +1519,18 @@ end
     logic signed [63:0] mxx;
     logic signed [63:0] mny;
     logic signed [63:0] mxy;
-    mnx = $signed(vx_q[0]);
-    mxx = $signed(vx_q[0]);
-    mny = $signed(vy_q[0]);
-    mxy = $signed(vy_q[0]);
-    if ($signed(vx_q[1]) < mnx) mnx = $signed(vx_q[1]);
-    if ($signed(vx_q[1]) > mxx) mxx = $signed(vx_q[1]);
-    if ($signed(vy_q[1]) < mny) mny = $signed(vy_q[1]);
-    if ($signed(vy_q[1]) > mxy) mxy = $signed(vy_q[1]);
-    if ($signed(vx_q[2]) < mnx) mnx = $signed(vx_q[2]);
-    if ($signed(vx_q[2]) > mxx) mxx = $signed(vx_q[2]);
-    if ($signed(vy_q[2]) < mny) mny = $signed(vy_q[2]);
-    if ($signed(vy_q[2]) > mxy) mxy = $signed(vy_q[2]);
+    mnx = 64'($signed(vx_q[0]));
+    mxx = 64'($signed(vx_q[0]));
+    mny = 64'($signed(vy_q[0]));
+    mxy = 64'($signed(vy_q[0]));
+    if (64'($signed(vx_q[1])) < mnx) mnx = 64'($signed(vx_q[1]));
+    if (64'($signed(vx_q[1])) > mxx) mxx = 64'($signed(vx_q[1]));
+    if (64'($signed(vy_q[1])) < mny) mny = 64'($signed(vy_q[1]));
+    if (64'($signed(vy_q[1])) > mxy) mxy = 64'($signed(vy_q[1]));
+    if (64'($signed(vx_q[2])) < mnx) mnx = 64'($signed(vx_q[2]));
+    if (64'($signed(vx_q[2])) > mxx) mxx = 64'($signed(vx_q[2]));
+    if (64'($signed(vy_q[2])) < mny) mny = 64'($signed(vy_q[2]));
+    if (64'($signed(vy_q[2])) > mxy) mxy = 64'($signed(vy_q[2]));
     mnx = mnx >>> 16;
     mxx = mxx >>> 16;
     mny = mny >>> 16;
@@ -1521,13 +1540,13 @@ end
     if (mny < 64'sd0) mny = 64'sd0;
     if (mxy > HMAX) mxy = HMAX;
     if (scissor_test_q) begin
-      if (mnx < $signed(sc_x_q)) mnx = $signed(sc_x_q);
-      if (mxx > $signed(sc_x_q + sc_w_q) - 64'sd1) begin
-        mxx = $signed(sc_x_q + sc_w_q) - 64'sd1;
+      if (mnx < 64'($signed(sc_x_q))) mnx = 64'($signed(sc_x_q));
+      if (mxx > 64'($signed(sc_x_q + sc_w_q)) - 64'sd1) begin
+        mxx = 64'($signed(sc_x_q + sc_w_q)) - 64'sd1;
       end
-      if (mny < $signed(sc_y_q)) mny = $signed(sc_y_q);
-      if (mxy > $signed(sc_y_q + sc_h_q) - 64'sd1) begin
-        mxy = $signed(sc_y_q + sc_h_q) - 64'sd1;
+      if (mny < 64'($signed(sc_y_q))) mny = 64'($signed(sc_y_q));
+      if (mxy > 64'($signed(sc_y_q + sc_h_q)) - 64'sd1) begin
+        mxy = 64'($signed(sc_y_q + sc_h_q)) - 64'sd1;
       end
     end
     bx0_c = mnx;
@@ -1792,20 +1811,20 @@ end
       texenvc0_q <= 24'h0;
       texenvc1_q <= 24'h0;
       combine_mode_0_q <= {16'h0, 8'h01, 8'h01};
-      combine_src_rgb_0_q <= {8'h76, 8'h77, 8'h02};
-      combine_src_alpha_0_q <= {8'h76, 8'h77, 8'h02};
-      combine_operand_rgb_0_q <= {8'h00, 8'h00, 8'h00};
-      combine_operand_alpha_0_q <= {8'h02, 8'h02, 8'h02};
+      combine_src_rgb_0_q <= {8'h00, 8'h76, 8'h77, 8'h02};
+      combine_src_alpha_0_q <= {8'h00, 8'h76, 8'h77, 8'h02};
+      combine_operand_rgb_0_q <= 32'h0;
+      combine_operand_alpha_0_q <= {8'h00, 8'h02, 8'h02, 8'h02};
       combine_scale_0_q <= 32'h0;
       combine_mode_1_q <= {16'h0, 8'h01, 8'h01};
-      combine_src_rgb_1_q <= {8'h76, 8'h77, 8'h02};
-      combine_src_alpha_1_q <= {8'h76, 8'h77, 8'h02};
-      combine_operand_rgb_1_q <= {8'h00, 8'h00, 8'h00};
-      combine_operand_alpha_1_q <= {8'h02, 8'h02, 8'h02};
+      combine_src_rgb_1_q <= {8'h00, 8'h76, 8'h77, 8'h02};
+      combine_src_alpha_1_q <= {8'h00, 8'h76, 8'h77, 8'h02};
+      combine_operand_rgb_1_q <= 32'h0;
+      combine_operand_alpha_1_q <= {8'h00, 8'h02, 8'h02, 8'h02};
       combine_scale_1_q <= 32'h0;
       texgen_en_q <= 2'h0;
-      texgen_mode_0_q <= GL_SPHERE;
-      texgen_mode_1_q <= GL_SPHERE;
+      texgen_mode_0_q <= GL_SPHERE_MAP;
+      texgen_mode_1_q <= GL_SPHERE_MAP;
       tex0_q <= 32'h0;
       fetch1_q <= 1'b0;
       setup_phase_q <= 1'b0;
@@ -1919,7 +1938,7 @@ end
         end
       end else if (state_q == S_CFG) begin
         if (cfg_q < 7'd16) begin
-          mat_q[cfg_q[3:0]] <= q_cfg;
+          mat_q[cfg_q[5:0]] <= q_cfg;
           cfg_q <= cfg_q + 7'd1;
         end else begin
           case (cfg_q)
@@ -1998,13 +2017,14 @@ end
             7'd78: combine_operand_rgb_1_q <= i_st_value;
             7'd79: combine_operand_alpha_1_q <= i_st_value;
             7'd80: combine_scale_1_q <= i_st_value;
-            7'd81: texgen_en_q <= i_st_value[1:0];
-            7'd82: texgen_mode_0_q <= i_st_value;
-            7'd83: texgen_mode_1_q <= i_st_value;
+            7'd81: texgen_en_q[0] <= i_st_value[0];
+            7'd82: texgen_en_q[1] <= i_st_value[0];
+            7'd83: texgen_mode_0_q <= i_st_value;
+            7'd84: texgen_mode_1_q <= i_st_value;
             default: begin
             end
           endcase
-          if (cfg_q == 7'd83) begin
+          if (cfg_q == 7'd84) begin
             mat_load_q <= 4'd0;
             state_q <= S_LOAD_MV;
           end else begin
@@ -2150,18 +2170,24 @@ end
          * t = fy/m + 1/2 = sign(nz)*ny/2 + 1/2
          * In Q16.16: s = 32768 + (nz>=0 ? nx : -nx)>>1, t = same for ny. */
         logic signed [31:0] nx, ny, nz;
-        logic signed [32:0] s_tmp, t_tmp;
+        logic signed [31:0] s_tmp, t_tmp;
         nx = eye_nrm_q[0];
         ny = eye_nrm_q[1];
         nz = eye_nrm_q[2];
-        s_tmp = (nz >= 64'sd0) ? (32'sd32768 + (nx >>> 1)) : (32'sd32768 - (nx >>> 1));
-        t_tmp = (nz >= 64'sd0) ? (32'sd32768 + (ny >>> 1)) : (32'sd32768 - (ny >>> 1));
+        s_tmp = (nz >= 32'sd0) ? (32'sd32768 + (nx >>> 1)) : (32'sd32768 - (nx >>> 1));
+        t_tmp = (nz >= 32'sd0) ? (32'sd32768 + (ny >>> 1)) : (32'sd32768 - (ny >>> 1));
         if (s_tmp > 32'sd65535) s_tmp = 32'sd65535;
-        if (s_tmp < 64'sd0) s_tmp = 64'sd0;
+        if (s_tmp < 32'sd0) s_tmp = 32'sd0;
         if (t_tmp > 32'sd65535) t_tmp = 32'sd65535;
-        if (t_tmp < 64'sd0) t_tmp = 64'sd0;
-        puv_q[0] <= s_tmp[31:0];
-        puv_q[1] <= t_tmp[31:0];
+        if (t_tmp < 32'sd0) t_tmp = 32'sd0;
+        if (texgen_en_q[0] && texgen_mode_0_q == GL_SPHERE_MAP) begin
+          puv_q[0] <= s_tmp;
+          puv_q[1] <= t_tmp;
+        end
+        if (texgen_en_q[1] && texgen_mode_1_q == GL_SPHERE_MAP) begin
+          puv1_q[0] <= s_tmp;
+          puv1_q[1] <= t_tmp;
+        end
         mac_q <= 3'h0;
         state_q <= S_PDIV;
       end else if (state_q == S_PDIV) begin
@@ -2515,7 +2541,7 @@ end
         end else begin
           mat_load_q <= mat_load_q + 4'd1;
         end
-        mat_q[16 + mat_load_q] <= $signed(i_mat_value);
+        mat_q[{2'b01, mat_load_q}] <= $signed(i_mat_value);
       end else if (state_q == S_LOAD_NRM) begin
         if (mat_load_q == 4'd15) begin
           mat_load_q <= 4'd0;
@@ -2523,7 +2549,7 @@ end
         end else begin
           mat_load_q <= mat_load_q + 4'd1;
         end
-        mat_q[32 + mat_load_q] <= $signed(i_mat_value);
+        mat_q[{2'b10, mat_load_q}] <= $signed(i_mat_value);
       end
     end
   end

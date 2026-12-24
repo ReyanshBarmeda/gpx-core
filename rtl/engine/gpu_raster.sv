@@ -67,29 +67,32 @@ module gpu_raster #(
   localparam logic [4:0] S_VREQ   = 5'd2;
   localparam logic [4:0] S_VWAIT  = 5'd3;
   localparam logic [4:0] S_MAC    = 5'd4;
-  localparam logic [4:0] S_PDIV   = 5'd5;
-  localparam logic [4:0] S_PWAIT  = 5'd6;
-  localparam logic [4:0] S_VMAP   = 5'd7;
-  localparam logic [4:0] S_SETUP  = 5'd8;
-  localparam logic [4:0] S_GDIV   = 5'd9;
-  localparam logic [4:0] S_GWAIT  = 5'd10;
-  localparam logic [4:0] S_GINIT  = 5'd11;
-  localparam logic [4:0] S_SCAN   = 5'd12;
-  localparam logic [4:0] S_ZDEC   = 5'd13;
-  localparam logic [4:0] S_ZRD    = 5'd14;
-  localparam logic [4:0] S_ZTEST  = 5'd15;
-  localparam logic [4:0] S_ZWR    = 5'd16;
-  localparam logic [4:0] S_CWR    = 5'd17;
-  localparam logic [4:0] S_ADV    = 5'd18;
-  localparam logic [4:0] S_TRIEND = 5'd19;
-  localparam logic [4:0] S_FINISH = 5'd20;
-  localparam logic [4:0] S_TXRD   = 5'd21;
-  localparam logic [4:0] S_CREQ   = 5'd22;
-  localparam logic [4:0] S_CRD    = 5'd23;
-  localparam logic [4:0] S_STEST  = 5'd24;
-  localparam logic [4:0] S_SWR    = 5'd25;
-  localparam logic [4:0] S_LOAD_MV = 5'd26;
-  localparam logic [4:0] S_LOAD_NRM = 5'd27;
+  localparam logic [4:0] S_MAC_MV = 5'd5;
+  localparam logic [4:0] S_MAC_NRM = 5'd6;
+  localparam logic [4:0] S_TEXGEN = 5'd7;
+  localparam logic [4:0] S_PDIV   = 5'd8;
+  localparam logic [4:0] S_PWAIT  = 5'd9;
+  localparam logic [4:0] S_VMAP   = 5'd10;
+  localparam logic [4:0] S_SETUP  = 5'd11;
+  localparam logic [4:0] S_GDIV   = 5'd12;
+  localparam logic [4:0] S_GWAIT  = 5'd13;
+  localparam logic [4:0] S_GINIT  = 5'd14;
+  localparam logic [4:0] S_SCAN   = 5'd15;
+  localparam logic [4:0] S_ZDEC   = 5'd16;
+  localparam logic [4:0] S_ZRD    = 5'd17;
+  localparam logic [4:0] S_ZTEST  = 5'd18;
+  localparam logic [4:0] S_ZWR    = 5'd19;
+  localparam logic [4:0] S_CWR    = 5'd20;
+  localparam logic [4:0] S_ADV    = 5'd21;
+  localparam logic [4:0] S_TRIEND = 5'd22;
+  localparam logic [4:0] S_FINISH = 5'd23;
+  localparam logic [4:0] S_LOAD_MV = 5'd24;
+  localparam logic [4:0] S_LOAD_NRM = 5'd25;
+  localparam logic [4:0] S_TXRD   = 5'd26;
+  localparam logic [4:0] S_CREQ   = 5'd27;
+  localparam logic [4:0] S_CRD    = 5'd28;
+  localparam logic [4:0] S_STEST  = 5'd29;
+  localparam logic [4:0] S_SWR    = 5'd30;
 
   localparam logic [31:0] GL_NEVER    = 32'h0000_0200;
   localparam logic [31:0] GL_LESS     = 32'h0000_0201;
@@ -252,6 +255,15 @@ module gpu_raster #(
   logic signed [63:0] pacc_q [0:3];
   logic signed [63:0] mac_prod [0:3];
   logic signed [63:0] mac_sum [0:3];
+  logic signed [63:0] mac_prod_nrm [0:3];
+  logic signed [63:0] mac_sum_nrm [0:3];
+  /* Accumulators for the modelview (eye-space position) and normal-matrix
+   * (eye-space normal) passes used by sphere texgen. */
+  logic signed [63:0] pacc_mv_q [0:3];
+  logic signed [63:0] pacc_nrm_q [0:3];
+  logic signed [31:0] eye_pos_q [0:3];
+  logic signed [31:0] eye_nrm_q [0:3];
+  logic [1:0]  mac_pass_q;
   logic signed [31:0] cx_q;
   logic signed [31:0] cy_q;
   logic signed [31:0] cz_q;
@@ -1605,6 +1617,51 @@ module gpu_raster #(
     mac_sum[3] = pacc_q[3] + mac_prod[3];
   end
 
+  /* NRM matrix-vector multiply for eye-space normal (sphere texgen).
+   * Uses pnrm_q as input and mat_q[32:47] as the normal matrix. */
+  always_comb begin
+    mac_prod_nrm[0] = 64'sd0;
+    mac_prod_nrm[1] = 64'sd0;
+    mac_prod_nrm[2] = 64'sd0;
+    mac_prod_nrm[3] = 64'sd0;
+    case (mac_q)
+      3'd0: begin
+        mac_prod_nrm[0] = 64'($signed(pnrm_q[0])) * 64'($signed(mat_q[32]));
+        mac_prod_nrm[1] = 64'($signed(pnrm_q[0])) * 64'($signed(mat_q[33]));
+        mac_prod_nrm[2] = 64'($signed(pnrm_q[0])) * 64'($signed(mat_q[34]));
+        mac_prod_nrm[3] = 64'($signed(pnrm_q[0])) * 64'($signed(mat_q[35]));
+      end
+      3'd1: begin
+        mac_prod_nrm[0] = 64'($signed(pnrm_q[1])) * 64'($signed(mat_q[36]));
+        mac_prod_nrm[1] = 64'($signed(pnrm_q[1])) * 64'($signed(mat_q[37]));
+        mac_prod_nrm[2] = 64'($signed(pnrm_q[1])) * 64'($signed(mat_q[38]));
+        mac_prod_nrm[3] = 64'($signed(pnrm_q[1])) * 64'($signed(mat_q[39]));
+      end
+      3'd2: begin
+        mac_prod_nrm[0] = 64'($signed(pnrm_q[2])) * 64'($signed(mat_q[40]));
+        mac_prod_nrm[1] = 64'($signed(pnrm_q[2])) * 64'($signed(mat_q[41]));
+        mac_prod_nrm[2] = 64'($signed(pnrm_q[2])) * 64'($signed(mat_q[42]));
+        mac_prod_nrm[3] = 64'($signed(pnrm_q[2])) * 64'($signed(mat_q[43]));
+      end
+      3'd3: begin
+        mac_prod_nrm[0] = 64'($signed(pnrm_q[3])) * 64'($signed(mat_q[44]));
+        mac_prod_nrm[1] = 64'($signed(pnrm_q[3])) * 64'($signed(mat_q[45]));
+        mac_prod_nrm[2] = 64'($signed(pnrm_q[3])) * 64'($signed(mat_q[46]));
+        mac_prod_nrm[3] = 64'($signed(pnrm_q[3])) * 64'($signed(mat_q[47]));
+      end
+      default: begin
+        mac_prod_nrm[0] = 64'sd0;
+        mac_prod_nrm[1] = 64'sd0;
+        mac_prod_nrm[2] = 64'sd0;
+        mac_prod_nrm[3] = 64'sd0;
+      end
+    endcase
+    mac_sum_nrm[0] = pacc_nrm_q[0] + mac_prod_nrm[0];
+    mac_sum_nrm[1] = pacc_nrm_q[1] + mac_prod_nrm[1];
+    mac_sum_nrm[2] = pacc_nrm_q[2] + mac_prod_nrm[2];
+    mac_sum_nrm[3] = pacc_nrm_q[3] + mac_prod_nrm[3];
+  end
+
   always_comb begin
     pd_num[0] = 48'(64'($signed(cx_q)) <<< 16);
     pd_num[1] = 48'(64'($signed(cy_q)) <<< 16);
@@ -1756,6 +1813,9 @@ module gpu_raster #(
       for (int unsigned p = 0; p < 4; p++) begin
         pvtx_q[p] <= 32'sd0;
         pacc_q[p] <= 64'sd0;
+        pacc_nrm_q[p] <= 64'sd0;
+        eye_nrm_q[p] <= 32'sd0;
+        pnrm_q[p] <= 32'sd0;
       end
       pcol_q <= 32'hFFFF_FFFF;
       pcol_raw_q <= 32'hFFFF_FFFF;
@@ -1957,6 +2017,10 @@ module gpu_raster #(
           puv_q[1] <= 32'sd0;
           puv1_q[0] <= 32'sd0;
           puv1_q[1] <= 32'sd0;
+          pnrm_q[0] <= 32'sd0;
+          pnrm_q[1] <= 32'sd0;
+          pnrm_q[2] <= 32'sd0;
+          pnrm_q[3] <= 32'sd0;
           pacc_q[0] <= 64'sd0;
           pacc_q[1] <= 64'sd0;
           pacc_q[2] <= 64'sd0;
@@ -2055,8 +2119,50 @@ module gpu_raster #(
           cz_q <= sat32(mac_sum[2] >>> 16);
           cw_q <= sat32(mac_sum[3] >>> 16);
           cbad_q <= (mac_sum[3] <= 64'sd0) || (mac_sum[2] < -mac_sum[3]);
-          state_q <= S_PDIV;
+          if (texgen_en_q != 2'h0) begin
+            mac_q <= 3'h0;
+            state_q <= S_MAC_NRM;
+          end else begin
+            state_q <= S_PDIV;
+          end
         end
+      end else if (state_q == S_MAC_NRM) begin
+        if (mac_q < 3'd3) begin
+          pacc_nrm_q[0] <= mac_sum_nrm[0];
+          pacc_nrm_q[1] <= mac_sum_nrm[1];
+          pacc_nrm_q[2] <= mac_sum_nrm[2];
+          pacc_nrm_q[3] <= mac_sum_nrm[3];
+          mac_q <= mac_q + 3'd1;
+        end else begin
+          eye_nrm_q[0] <= sat32(mac_sum_nrm[0] >>> 16);
+          eye_nrm_q[1] <= sat32(mac_sum_nrm[1] >>> 16);
+          eye_nrm_q[2] <= sat32(mac_sum_nrm[2] >>> 16);
+          eye_nrm_q[3] <= sat32(mac_sum_nrm[3] >>> 16);
+          mac_q <= 3'h0;
+          state_q <= S_TEXGEN;
+        end
+      end else if (state_q == S_TEXGEN) begin
+        /* Sphere map: u = (0,0,-1), n' = eye-space normal (normalized).
+         * f = u - 2*n'*(n'^T u) = (2*nz*nx, 2*nz*ny, -1+2*nz^2)
+         * m = 2*sqrt(fx^2+fy^2+(fz+1)^2) = 4*|nz|  (for unit n')
+         * s = fx/m + 1/2 = sign(nz)*nx/2 + 1/2
+         * t = fy/m + 1/2 = sign(nz)*ny/2 + 1/2
+         * In Q16.16: s = 32768 + (nz>=0 ? nx : -nx)>>1, t = same for ny. */
+        logic signed [31:0] nx, ny, nz;
+        logic signed [32:0] s_tmp, t_tmp;
+        nx = eye_nrm_q[0];
+        ny = eye_nrm_q[1];
+        nz = eye_nrm_q[2];
+        s_tmp = (nz >= 64'sd0) ? (32'sd32768 + (nx >>> 1)) : (32'sd32768 - (nx >>> 1));
+        t_tmp = (nz >= 64'sd0) ? (32'sd32768 + (ny >>> 1)) : (32'sd32768 - (ny >>> 1));
+        if (s_tmp > 32'sd65535) s_tmp = 32'sd65535;
+        if (s_tmp < 64'sd0) s_tmp = 64'sd0;
+        if (t_tmp > 32'sd65535) t_tmp = 32'sd65535;
+        if (t_tmp < 64'sd0) t_tmp = 64'sd0;
+        puv_q[0] <= s_tmp[31:0];
+        puv_q[1] <= t_tmp[31:0];
+        mac_q <= 3'h0;
+        state_q <= S_PDIV;
       end else if (state_q == S_PDIV) begin
         if (!pd_busy[0] && !fd_busy) begin
           pd_start <= 1'b1;

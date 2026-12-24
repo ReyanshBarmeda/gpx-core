@@ -77,7 +77,7 @@ module top_raster (
   logic [31:0]  tex_sel_fmt;
   logic [31:0]  tex_sel_sampler;
 
-  logic [31:0]  mat_mem [0:15];
+  logic [31:0]  mat_mem [0:47];
   logic [31:0]  st_mem [0:255];
 
   always_ff @(posedge clk) begin
@@ -85,13 +85,13 @@ module top_raster (
       if (cfg_sel) begin
         st_mem[cfg_addr] <= cfg_data;
       end else begin
-        mat_mem[cfg_addr[3:0]] <= cfg_data;
+        mat_mem[cfg_addr[5:0]] <= cfg_data;
       end
     end
   end
 
   always_comb begin
-    mat_value = mat_mem[mat_addr[3:0]];
+    mat_value = mat_mem[mat_addr[5:0]];
     st_value = st_mem[{st_field, st_index}];
     tex_hit = (tex_handle != 32'h0);
     if (tex1_handle != 32'h0 && tex_handle == tex1_handle) begin

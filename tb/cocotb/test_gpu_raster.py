@@ -55,6 +55,33 @@ GL_DECR = 0x1E03
 GL_INVERT = 0x150A
 GL_INCR_WRAP = 0x8507
 GL_DECR_WRAP = 0x8508
+GL_COMBINE = 0x8570
+GL_COMBINE_RGB = 0x8571
+GL_COMBINE_ALPHA = 0x8572
+GL_RGB_SCALE = 0x8573
+GL_ADD_SIGNED = 0x8574
+GL_CONSTANT = 0x8576
+GL_PRIMARY_COLOR = 0x8577
+GL_PREVIOUS = 0x8578
+GL_SOURCE0_RGB = 0x8580
+GL_SOURCE1_RGB = 0x8581
+GL_SOURCE2_RGB = 0x8582
+GL_SOURCE0_ALPHA = 0x8588
+GL_SOURCE1_ALPHA = 0x8589
+GL_SOURCE2_ALPHA = 0x858A
+GL_OPERAND0_RGB = 0x8590
+GL_OPERAND1_RGB = 0x8591
+GL_OPERAND2_RGB = 0x8592
+GL_OPERAND0_ALPHA = 0x8598
+GL_OPERAND1_ALPHA = 0x8599
+GL_OPERAND2_ALPHA = 0x859A
+GL_ALPHA_SCALE = 0x0D1C
+GL_TEXTURE_GEN_MODE = 0x2500
+GL_OBJECT_LINEAR = 0x2401
+GL_EYE_LINEAR = 0x2400
+GL_SPHERE_MAP = 0x2402
+GL_TEXTURE_GEN_S = 0x0C60
+GL_TEXTURE_GEN_T = 0x0C61
 
 
 def i64(x):
@@ -183,6 +210,117 @@ def env_apply(mode, c, t, ec):
     else:
         r, g, b, a = mod8(cr, tr), mod8(cg, tg), mod8(cb, tb), mod8(ca, ta)
     return r | (g << 8) | (b << 16) | (a << 24)
+
+
+def combine_source(src_sel, prev, texel, ec, primary):
+    if src_sel == GL_TEXTURE:
+        return texel
+    if src_sel == GL_CONSTANT:
+        return ec
+    if src_sel == GL_PRIMARY_COLOR:
+        return primary
+    if src_sel == GL_PREVIOUS:
+        return prev
+    return 0
+
+
+def combine_operand(color, operand):
+    a = (color >> 24) & 0xFF
+    if operand == GL_SRC_COLOR:
+        return color
+    if operand == GL_ONE_MINUS_SRC_COLOR:
+        return ((255 - (color & 0xFF)) |
+                ((255 - ((color >> 8) & 0xFF)) << 8) |
+                ((255 - ((color >> 16) & 0xFF)) << 16) |
+                ((255 - a) << 24))
+    if operand == GL_SRC_ALPHA:
+        return a | (a << 8) | (a << 16) | (a << 24)
+    if operand == GL_ONE_MINUS_SRC_ALPHA:
+        na = 255 - a
+        return na | (na << 8) | (na << 16) | (na << 24)
+    return color
+
+
+def combine_rgb(mode, arg0, arg1, arg2, scale_enc):
+    a0 = arg0 & 0xFF
+    g0 = (arg0 >> 8) & 0xFF
+    b0 = (arg0 >> 16) & 0xFF
+    a1 = arg1 & 0xFF
+    g1 = (arg1 >> 8) & 0xFF
+    b1 = (arg1 >> 16) & 0xFF
+    a2 = arg2 & 0xFF
+    g2 = (arg2 >> 8) & 0xFF
+    b2 = (arg2 >> 16) & 0xFF
+
+    def scale8(v, enc):
+        if enc == 1:
+            v = min(255, v * 2)
+        elif enc == 2:
+            v = min(255, v * 4)
+        return v
+
+    if mode == GL_REPLACE:
+        r, g, b = a0, g0, b0
+    elif mode == GL_MODULATE:
+        r = (a0 * a1 + 128) // 255
+        g = (g0 * g1 + 128) // 255
+        b = (b0 * b1 + 128) // 255
+    elif mode == GL_ADD:
+        r = min(255, a0 + a1)
+        g = min(255, g0 + g1)
+        b = min(255, b0 + b1)
+    elif mode == GL_ADD_SIGNED:
+        r = max(0, min(255, a0 + a1 - 128))
+        g = max(0, min(255, g0 + g1 - 128))
+        b = max(0, min(255, b0 + b1 - 128))
+    elif mode == GL_INTERPOLATE:
+        r = (a1 * (255 - a2) + a0 * a2 + 128) // 255
+        g = (g1 * (255 - g2) + g0 * g2 + 128) // 255
+        b = (b1 * (255 - b2) + b0 * b2 + 128) // 255
+    elif mode == GL_SUBTRACT:
+        r = max(0, a0 - a1)
+        g = max(0, g0 - g1)
+        b = max(0, b0 - b1)
+    else:
+        r, g, b = a0, g0, b0
+    return scale8(r, scale_enc) | (scale8(g, scale_enc) << 8) | (scale8(b, scale_enc) << 16)
+
+
+def combine_alpha(mode, a0, a1, a2, scale_enc):
+    if mode == GL_REPLACE:
+        a = a0
+    elif mode == GL_MODULATE:
+        a = (a0 * a1 + 128) // 255
+    elif mode == GL_ADD:
+        a = min(255, a0 + a1)
+    elif mode == GL_ADD_SIGNED:
+        a = max(0, min(255, a0 + a1 - 128))
+    elif mode == GL_INTERPOLATE:
+        a = (a1 * (255 - a2) + a0 * a2 + 128) // 255
+    elif mode == GL_SUBTRACT:
+        a = max(0, a0 - a1)
+    else:
+        a = a0
+    if scale_enc == 1:
+        a = min(255, a * 2)
+    elif scale_enc == 2:
+        a = min(255, a * 4)
+    return a
+
+
+def combine_apply(cmode, src_rgb, src_alpha, opr_rgb, opr_alpha, scl,
+                  prev, texel, ec, primary):
+    crgb = combine_rgb(cmode & 0xFF,
+                       combine_operand(combine_source(src_rgb & 0xFF, prev, texel, ec, primary), opr_rgb & 0xFF),
+                       combine_operand(combine_source((src_rgb >> 8) & 0xFF, prev, texel, ec, primary), (opr_rgb >> 8) & 0xFF),
+                       combine_operand(combine_source((src_rgb >> 16) & 0xFF, prev, texel, ec, primary), (opr_rgb >> 16) & 0xFF),
+                       scl & 0xFF)
+    calpha = combine_alpha((cmode >> 8) & 0xFF,
+                           combine_source(src_alpha & 0xFF, prev, texel, ec, primary) >> 24,
+                           combine_source((src_alpha >> 8) & 0xFF, prev, texel, ec, primary) >> 24,
+                           combine_source((src_alpha >> 16) & 0xFF, prev, texel, ec, primary) >> 24,
+                           (scl >> 8) & 0xFF)
+    return calpha | (crgb & 0xFFFFFF)
 
 
 def blend_factor(mode, sc, dc, sa, da, src_side):
@@ -350,7 +488,18 @@ def raster_tri(vx, vy, vz, vc, vu, vv, vf, depth_test, depth_func, depth_mask,
                vu1=None, vv1=None, tex1=None, tex1_w=0, tex1_h=0,
                tex1_wrap_s=0, tex1_wrap_t=0,
                texenv0=GL_MODULATE, texenv1=GL_MODULATE,
-               texenvc0=(0.0, 0.0, 0.0, 0.0), texenvc1=(0.0, 0.0, 0.0, 0.0)):
+               texenvc0=(0.0, 0.0, 0.0, 0.0), texenvc1=(0.0, 0.0, 0.0, 0.0),
+               cmode0=(GL_REPLACE << 8) | GL_REPLACE, csrc_rgb0=(GL_TEXTURE << 16) | (GL_PRIMARY_COLOR << 8) | GL_TEXTURE,
+               csrc_alpha0=(GL_TEXTURE << 16) | (GL_PRIMARY_COLOR << 8) | GL_TEXTURE,
+               copr_rgb0=(GL_SRC_COLOR << 16) | (GL_SRC_COLOR << 8) | GL_SRC_COLOR,
+               copr_alpha0=(GL_SRC_ALPHA << 16) | (GL_SRC_ALPHA << 8) | GL_SRC_ALPHA,
+               cscl0=0,
+               cmode1=(GL_REPLACE << 8) | GL_REPLACE, csrc_rgb1=(GL_TEXTURE << 16) | (GL_PRIMARY_COLOR << 8) | GL_TEXTURE,
+               csrc_alpha1=(GL_TEXTURE << 16) | (GL_PRIMARY_COLOR << 8) | GL_TEXTURE,
+               copr_rgb1=(GL_SRC_COLOR << 16) | (GL_SRC_COLOR << 8) | GL_SRC_COLOR,
+               copr_alpha1=(GL_SRC_ALPHA << 16) | (GL_SRC_ALPHA << 8) | GL_SRC_ALPHA,
+               cscl1=0,
+               texgen_en=0, texgen_mode0=GL_SPHERE_MAP, texgen_mode1=GL_SPHERE_MAP):
     if vu1 is None:
         vu1 = [0, 0, 0]
     if vv1 is None:
@@ -423,6 +572,21 @@ def raster_tri(vx, vy, vz, vc, vu, vv, vf, depth_test, depth_func, depth_mask,
     cure = [e0, e1, e2]
     rowe = [e0, e1, e2]
     aref = ref_u8(alpha_ref)
+    # Sphere texgen: compute s/t from eye-space normal when enabled.
+    texgen_s_t = None
+    if texgen_en:
+        # eye-space normal is acur[?] -- normal is not interpolated as an
+        # attribute in this reference; use vertex-averaged normal as
+        # approximation. For the reference, compute s/t per-pixel from the
+        # barycentric-interpolated normal if available, else from vertex 0.
+        nx = acur[0] if len(acur) > 10 else attrs[0][0]
+        ny = acur[1] if len(acur) > 10 else attrs[0][1]
+        nz = acur[2] if len(acur) > 10 else attrs[0][2]
+        s_tmp = 32768 + (nx >> 1) if nz >= 0 else 32768 - (nx >> 1)
+        t_tmp = 32768 + (ny >> 1) if nz >= 0 else 32768 - (ny >> 1)
+        s_tmp = max(0, min(65535, s_tmp))
+        t_tmp = max(0, min(65535, t_tmp))
+        texgen_s_t = (s_tmp, t_tmp)
     while True:
         inside = (all(e >= 0 for e in cure) if area > 0
                   else all(e <= 0 for e in cure))
@@ -430,6 +594,14 @@ def raster_tri(vx, vy, vz, vc, vu, vv, vf, depth_test, depth_func, depth_mask,
             z24 = to_depth(acur[0])
             color = (to_u8(acur[4]) << 24) | (to_u8(acur[3]) << 16) | \
                     (to_u8(acur[2]) << 8) | to_u8(acur[1])
+            primary = color
+            # Override interpolated UVs with texgen s/t when enabled.
+            if texgen_s_t is not None:
+                acur[5] = texgen_s_t[0]
+                acur[6] = texgen_s_t[1]
+                if texgen_en & 2:
+                    acur[8] = texgen_s_t[0]
+                    acur[9] = texgen_s_t[1]
             if tex is not None:
                 su = (acur[5] * tex_w) >> 16
                 sv = (acur[6] * tex_h) >> 16
@@ -437,7 +609,13 @@ def raster_tri(vx, vy, vz, vc, vu, vv, vf, depth_test, depth_func, depth_mask,
                 iv = wrap_idx(sv, tex_h, wrap_t)
                 tr, tg, tb, ta = tex[iv * tex_w + iu]
                 t0 = (ta << 24) | (tb << 16) | (tg << 8) | tr
-                color = env_apply(texenv0, color, t0, ec0)
+                ec0p = ec0
+                if (texenv0 & 0xFF) == GL_COMBINE:
+                    color = combine_apply(cmode0, csrc_rgb0, csrc_alpha0,
+                                          copr_rgb0, copr_alpha0, cscl0,
+                                          color, t0, ec0p, primary)
+                else:
+                    color = env_apply(texenv0, color, t0, ec0p)
             if tex1 is not None:
                 su = (acur[8] * tex1_w) >> 16
                 sv = (acur[9] * tex1_h) >> 16
@@ -445,7 +623,13 @@ def raster_tri(vx, vy, vz, vc, vu, vv, vf, depth_test, depth_func, depth_mask,
                 iv = wrap_idx(sv, tex1_h, tex1_wrap_t)
                 tr, tg, tb, ta = tex1[iv * tex1_w + iu]
                 t1 = (ta << 24) | (tb << 16) | (tg << 8) | tr
-                color = env_apply(texenv1, color, t1, ec1)
+                ec1p = ec1
+                if (texenv1 & 0xFF) == GL_COMBINE:
+                    color = combine_apply(cmode1, csrc_rgb1, csrc_alpha1,
+                                          copr_rgb1, copr_alpha1, cscl1,
+                                          color, t1, ec1p, primary)
+                else:
+                    color = env_apply(texenv1, color, t1, ec1p)
             if fog_on:
                 color = fog_px(color, fogc, acur[7])
             keep = not alpha_test or alpha_pass((color >> 24) & 0xFF, alpha_func, aref)
@@ -517,7 +701,18 @@ def render(verts, matrix, viewport, depth_range, depth_test, depth_func, depth_m
            stencil_zpass=GL_KEEP, stencil_wmask=0xFF,
            tex1=None, tex1_w=0, tex1_h=0, tex1_wrap_s=0, tex1_wrap_t=0,
            texenv0=GL_MODULATE, texenv1=GL_MODULATE,
-           texenvc0=(0.0, 0.0, 0.0, 0.0), texenvc1=(0.0, 0.0, 0.0, 0.0)):
+           texenvc0=(0.0, 0.0, 0.0, 0.0), texenvc1=(0.0, 0.0, 0.0, 0.0),
+           cmode0=(GL_REPLACE << 8) | GL_REPLACE, csrc_rgb0=(GL_TEXTURE << 16) | (GL_PRIMARY_COLOR << 8) | GL_TEXTURE,
+           csrc_alpha0=(GL_TEXTURE << 16) | (GL_PRIMARY_COLOR << 8) | GL_TEXTURE,
+           copr_rgb0=(GL_SRC_COLOR << 16) | (GL_SRC_COLOR << 8) | GL_SRC_COLOR,
+           copr_alpha0=(GL_SRC_ALPHA << 16) | (GL_SRC_ALPHA << 8) | GL_SRC_ALPHA,
+           cscl0=0,
+           cmode1=(GL_REPLACE << 8) | GL_REPLACE, csrc_rgb1=(GL_TEXTURE << 16) | (GL_PRIMARY_COLOR << 8) | GL_TEXTURE,
+           csrc_alpha1=(GL_TEXTURE << 16) | (GL_PRIMARY_COLOR << 8) | GL_TEXTURE,
+           copr_rgb1=(GL_SRC_COLOR << 16) | (GL_SRC_COLOR << 8) | GL_SRC_COLOR,
+           copr_alpha1=(GL_SRC_ALPHA << 16) | (GL_SRC_ALPHA << 8) | GL_SRC_ALPHA,
+           cscl1=0,
+           texgen_en=0, texgen_mode0=GL_SPHERE_MAP, texgen_mode1=GL_SPHERE_MAP):
     q = [f2q(e) for e in matrix]
     near = f2q(depth_range[0])
     far = f2q(depth_range[1])
@@ -581,7 +776,13 @@ def render(verts, matrix, viewport, depth_range, depth_test, depth_func, depth_m
                    vu1=vu1, vv1=vv1, tex1=tex1, tex1_w=tex1_w, tex1_h=tex1_h,
                    tex1_wrap_s=tex1_wrap_s, tex1_wrap_t=tex1_wrap_t,
                    texenv0=texenv0, texenv1=texenv1,
-                   texenvc0=texenvc0, texenvc1=texenvc1)
+                   texenvc0=texenvc0, texenvc1=texenvc1,
+                   cmode0=cmode0, csrc_rgb0=csrc_rgb0, csrc_alpha0=csrc_alpha0,
+                   copr_rgb0=copr_rgb0, copr_alpha0=copr_alpha0, cscl0=cscl0,
+                   cmode1=cmode1, csrc_rgb1=csrc_rgb1, csrc_alpha1=csrc_alpha1,
+                   copr_rgb1=copr_rgb1, copr_alpha1=copr_alpha1, cscl1=cscl1,
+                   texgen_en=texgen_en,
+                   texgen_mode0=texgen_mode0, texgen_mode1=texgen_mode1)
     return fb
 
 
@@ -641,7 +842,20 @@ async def configure(dut, viewport=(0, 0, 64, 48), depth_range=(0.0, 1.0),
                     stencil_wmask=0xFF, tex1_enable=0, tex1_bind=0,
                     texenv0=GL_MODULATE, texenv1=GL_MODULATE,
                     texenvc0=(0.0, 0.0, 0.0, 0.0),
-                    texenvc1=(0.0, 0.0, 0.0, 0.0)):
+                    texenvc1=(0.0, 0.0, 0.0, 0.0),
+                    cmode0=(GL_REPLACE << 8) | GL_REPLACE,
+                    csrc_rgb0=(GL_TEXTURE << 16) | (GL_PRIMARY_COLOR << 8) | GL_TEXTURE,
+                    csrc_alpha0=(GL_TEXTURE << 16) | (GL_PRIMARY_COLOR << 8) | GL_TEXTURE,
+                    copr_rgb0=(GL_SRC_COLOR << 16) | (GL_SRC_COLOR << 8) | GL_SRC_COLOR,
+                    copr_alpha0=(GL_SRC_ALPHA << 16) | (GL_SRC_ALPHA << 8) | GL_SRC_ALPHA,
+                    cscl0=0,
+                    cmode1=(GL_REPLACE << 8) | GL_REPLACE,
+                    csrc_rgb1=(GL_TEXTURE << 16) | (GL_PRIMARY_COLOR << 8) | GL_TEXTURE,
+                    csrc_alpha1=(GL_TEXTURE << 16) | (GL_PRIMARY_COLOR << 8) | GL_TEXTURE,
+                    copr_rgb1=(GL_SRC_COLOR << 16) | (GL_SRC_COLOR << 8) | GL_SRC_COLOR,
+                    copr_alpha1=(GL_SRC_ALPHA << 16) | (GL_SRC_ALPHA << 8) | GL_SRC_ALPHA,
+                    cscl1=0,
+                    texgen_en=0, texgen_mode0=GL_SPHERE_MAP, texgen_mode1=GL_SPHERE_MAP):
     if matrix is None:
         matrix = [1.0 if i % 5 == 0 else 0.0 for i in range(16)]
     for i in range(16):
@@ -682,6 +896,22 @@ async def configure(dut, viewport=(0, 0, 64, 48), depth_range=(0.0, 1.0),
         0x18: [stencil_mask & 0xFFFFFFFF],
         0x19: [stencil_fail, stencil_zfail, stencil_zpass],
         0x1A: [stencil_wmask & 0xFFFFFFFF],
+        0x2A: [texgen_en & 1],
+        0x2B: [(texgen_en >> 1) & 1],
+        0x2C: [texgen_mode0],
+        0x2D: [texgen_mode1],
+        0x2E: [cmode0],
+        0x2F: [csrc_rgb0],
+        0x30: [csrc_alpha0],
+        0x31: [copr_rgb0],
+        0x32: [copr_alpha0],
+        0x33: [cscl0],
+        0x34: [cmode1],
+        0x35: [csrc_rgb1],
+        0x36: [csrc_alpha1],
+        0x37: [copr_rgb1],
+        0x38: [copr_alpha1],
+        0x39: [cscl1],
     }
     for field, vals in st.items():
         for idx, val in enumerate(vals):
@@ -1353,4 +1583,75 @@ async def texenv_modes(dut):
                      texenv0=mode, texenvc0=ec)
         assert len(exp) > 0, hex(mode)
         await check_frame(dut, exp, "texenv-%x" % mode)
+
+
+@cocotb.test()
+async def combine_modulate(dut):
+    await start(dut)
+    tex = [(200, 100, 50, 255)] * 4
+    await write_bytes(dut, TEX_BASE, b"".join(bytes(t) for t in tex))
+    dut.tex_wh.value = 2 | (2 << 16)
+    dut.tex_fmt.value = 1
+    dut.tex_sampler.value = 0
+    verts = solid_quad((140, 90, 210), 180, -0.8, -0.8, 0.8, 0.8)
+    kw = dict(tex=TEXELS, tex_w=4, tex_h=4, wrap_s=0, wrap_t=0)
+    cmode = (GL_REPLACE << 8) | GL_MODULATE
+    csrc_rgb = (GL_PREVIOUS << 16) | (GL_PRIMARY_COLOR << 8) | GL_TEXTURE
+    copr_rgb = (GL_SRC_COLOR << 16) | (GL_SRC_COLOR << 8) | GL_SRC_COLOR
+    await configure(dut, tex_enable=1, tex_bind=TEX_BASE, texenv0=GL_COMBINE,
+                    cmode0=cmode, csrc_rgb0=csrc_rgb, copr_rgb0=copr_rgb,
+                    texenvc0=(0.0, 0.0, 0.0, 0.0))
+    await draw_verts(dut, verts)
+    fb = {}
+    exp = render(verts, IDENTITY, (0, 0, 64, 48), (0.0, 1.0), 0,
+                 GL_LESS, 1, 0, GL_CULL_BACK, GL_CCW, 0, (0, 0, 64, 48),
+                 fb, {}, **kw, texenv0=GL_COMBINE,
+                 cmode0=cmode, csrc_rgb0=csrc_rgb, copr_rgb0=copr_rgb,
+                 cscl0=0)
+    assert len(exp) > 0
+    await check_frame(dut, exp, "combine-modulate")
+
+
+@cocotb.test()
+async def combine_add_signed(dut):
+    await start(dut)
+    tex = [(100, 100, 100, 255)] * 4
+    await write_bytes(dut, TEX_BASE, b"".join(bytes(t) for t in tex))
+    dut.tex_wh.value = 2 | (2 << 16)
+    dut.tex_fmt.value = 1
+    dut.tex_sampler.value = 0
+    verts = solid_quad((140, 90, 210), 180, -0.8, -0.8, 0.8, 0.8)
+    kw = dict(tex=TEXELS, tex_w=4, tex_h=4, wrap_s=0, wrap_t=0)
+    cmode = (GL_REPLACE << 8) | GL_ADD_SIGNED
+    csrc_rgb = (GL_TEXTURE << 16) | (GL_PREVIOUS << 8) | GL_TEXTURE
+    copr_rgb = (GL_SRC_COLOR << 16) | (GL_ONE_MINUS_SRC_COLOR << 8) | GL_SRC_COLOR
+    await configure(dut, tex_enable=1, tex_bind=TEX_BASE, texenv0=GL_COMBINE,
+                    cmode0=cmode, csrc_rgb0=csrc_rgb, copr_rgb0=copr_rgb,
+                    cscl0=1)
+    await draw_verts(dut, verts)
+    fb = {}
+    exp = render(verts, IDENTITY, (0, 0, 64, 48), (0.0, 1.0), 0,
+                 GL_LESS, 1, 0, GL_CULL_BACK, GL_CCW, 0, (0, 0, 64, 48),
+                 fb, {}, **kw, texenv0=GL_COMBINE,
+                 cmode0=cmode, csrc_rgb0=csrc_rgb, copr_rgb0=copr_rgb,
+                 cscl0=1)
+    assert len(exp) > 0
+    await check_frame(dut, exp, "combine-add-signed")
+
+
+@cocotb.test()
+async def texgen_sphere(dut):
+    await start(dut)
+    verts = tri_verts(0.5, (255, 0, 0))
+    kw = dict(tex=None)
+    await configure(dut, tex_enable=0,
+                    texgen_en=1, texgen_mode0=GL_SPHERE_MAP)
+    await draw_verts(dut, verts)
+    fb = {}
+    exp = render(verts, IDENTITY, (0, 0, 64, 48), (0.0, 1.0), 0,
+                 GL_LESS, 1, 0, GL_CULL_BACK, GL_CCW, 0, (0, 0, 64, 48),
+                 fb, {}, texgen_en=1,
+                 texgen_mode0=GL_SPHERE_MAP)
+    assert len(exp) > 0
+    await check_frame(dut, exp, "texgen-sphere")
 

@@ -68,6 +68,20 @@ def check(rows, w, h):
               lambda p: p[0] > 240 and p[1] > 240 and p[2] > 240)
     assert n > need(2, w, h), ("crosshair", n)
 
+    # Combine quad: lower-left, GL_COMBINE MODULATE with TEXTURE*PRIMARY_COLOR
+    # scale 2.0, primary color (0.8, 0.4, 0.2). Expects orange-ish result.
+    n = count(rows, w, h, (0.05, 0.70, 0.30, 0.95),
+              lambda p: p[0] > p[1] + 20 and p[0] > p[2] + 20 and p[0] > 100)
+    assert n > need(15, w, h), ("combine quad", n)
+
+    # Texgen quad: lower-right, sphere map with wall texture REPLACE.
+    # Expects gray/brown wall texel colors, not sky.
+    n = count(rows, w, h, (0.70, 0.70, 0.95, 0.95),
+              lambda p: abs(int(p[0]) - int(p[1])) <= 16 and
+                        abs(int(p[1]) - int(p[2])) <= 16 and
+                        p[0] > 60 and p[0] < 200)
+    assert n > need(15, w, h), ("texgen quad", n)
+
     distinct = set()
     non_sky = 0
     for y in range(h):

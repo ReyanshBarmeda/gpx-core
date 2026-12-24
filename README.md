@@ -20,8 +20,11 @@ What already works and has tests:
 - Video timing generator and scanout with frame-boundary buffer swaps
 - Fixed-function triangle rasterizer: modelview and projection transforms,
   viewport, cull, scissor, depth, stencil, alpha test, blend, fog, and two
-  texture units with nearest/level-0 sampling and the basic env modes
-  (REPLACE, ADD, DECAL, BLEND, MODULATE)
+  texture units with nearest/level-0 sampling, the fixed env modes
+  (REPLACE, ADD, DECAL, BLEND, MODULATE), full `GL_COMBINE` texture
+  environment equations (REPLACE/MODULATE/ADD/ADD_SIGNED/INTERPOLATE/
+  SUBTRACT with per-unit sources, operands, and 1/2/4 scale), and sphere
+  texgen (S/T eye-space reflection mapped to s/t = fx/m + 1/2, fy/m + 1/2).
 - Scissored clear engine for color, depth, and stencil
 - Host shim (`libGL.so.1` with GLX 1.4 stubs), immediate mode, client arrays,
   textures, stencil, and multitexture state packets
@@ -30,11 +33,7 @@ What already works and has tests:
 
 Work in progress:
 
-- Sphere texgen and the full `GL_COMBINE` texture environment equations; RTL
-  currently only has the fixed env modes above
-- Host shim state and packet emission for combine/texgen, and advertising the
-  matching `ARB_texture_env_combine` / `ARB_vertex_buffer_object` extensions
-- Bilinear/mipmap filtering
+- Bilinear/mipmap filtering (nearest/level-0 is the only filtering path)
 - Linux driver with an MMIO backend, real Xash3D capture, and board bring-up
 
 ## Data path

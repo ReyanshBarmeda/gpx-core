@@ -220,8 +220,48 @@ static void world(void)
   solid_box(-1.98f, -0.48f, -10.15f, 0.60f, 0.12f, 0.12f, 0.09f, 0.09f, 0.10f);
 }
 
-static void hud(void)
+static void hud(void);
+static void combine_texgen_demo(void)
 {
+  /* Unit 0: GL_COMBINE, GL_MODULATE, source0=TEXTURE, source1=PRIMARY_COLOR,
+   * scale 2.0. Draws a bright textured quad in the lower-left. */
+  glActiveTexture(GL_TEXTURE0);
+  glEnable(GL_TEXTURE_2D);
+  glBindTexture(GL_TEXTURE_2D, tex_floor);
+  glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_COMBINE);
+  glTexEnvi(GL_TEXTURE_ENV, GL_COMBINE_RGB, GL_MODULATE);
+  glTexEnvi(GL_TEXTURE_ENV, GL_COMBINE_ALPHA, GL_REPLACE);
+  {
+    GLint srcs[3] = {GL_TEXTURE, GL_PRIMARY_COLOR, GL_CONSTANT};
+    glTexEnviv(GL_TEXTURE_ENV, GL_SOURCE0_RGB, srcs);
+  }
+  {
+    GLint srcs[3] = {GL_TEXTURE, GL_PRIMARY_COLOR, GL_CONSTANT};
+    glTexEnviv(GL_TEXTURE_ENV, GL_SOURCE0_ALPHA, srcs);
+  }
+  glTexEnvf(GL_TEXTURE_ENV, GL_RGB_SCALE, 2.0f);
+  glColor4f(0.8f, 0.4f, 0.2f, 1.0f);
+  rect_uv(-0.85f, -0.85f, 0.0f, 0.4f, 0.0f, 0.0f, 0.0f, 0.4f, 0.0f,
+          0.0f, 0.0f, 1.0f, 1.0f);
+
+  /* Unit 1: sphere texgen with REPLACE. Draws in lower-right. */
+  glActiveTexture(GL_TEXTURE1);
+  glEnable(GL_TEXTURE_2D);
+  glBindTexture(GL_TEXTURE_2D, tex_wall);
+  glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+  glEnable(GL_TEXTURE_GEN_S);
+  glEnable(GL_TEXTURE_GEN_T);
+  glTexGeni(GL_TEXTURE_GEN_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+  glTexGeni(GL_TEXTURE_GEN_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+  rect_uv(0.45f, -0.85f, 0.0f, 0.4f, 0.0f, 0.0f, 0.0f, 0.4f, 0.0f,
+          0.0f, 0.0f, 1.0f, 1.0f);
+  glDisable(GL_TEXTURE_GEN_S);
+  glDisable(GL_TEXTURE_GEN_T);
+  glActiveTexture(GL_TEXTURE0);
+  glDisable(GL_TEXTURE_2D);
+}
+
+static void hud(void) {
   glDisable(GL_DEPTH_TEST);
   glDisable(GL_FOG);
   glDisable(GL_TEXTURE_2D);
@@ -309,6 +349,11 @@ int main(int argc, char **argv)
   glLoadIdentity();
   hud();
   if (check_gl("hud") != 0) {
+    return 1;
+  }
+
+  combine_texgen_demo();
+  if (check_gl("combine_texgen_demo") != 0) {
     return 1;
   }
 

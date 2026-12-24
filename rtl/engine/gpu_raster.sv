@@ -1473,13 +1473,14 @@ module gpu_raster #(
           7'd83: o_st_field = 6'(GPU_ST_TEXGEN_MODE_1);
           default: o_st_field = 6'(GPU_ST_STENCIL_WMASK);
         endcase
-      end else if (state_q == S_LOAD_MV) begin
-        o_mat_addr = 6'd48 + mat_load_q;
-      end else if (state_q == S_LOAD_NRM) begin
-        o_mat_addr = 6'd64 + mat_load_q;
       end
     end
+  end else if (state_q == S_LOAD_MV) begin
+    o_mat_addr = 6'd48 + mat_load_q;
+  end else if (state_q == S_LOAD_NRM) begin
+    o_mat_addr = 6'd64 + mat_load_q;
   end
+end
 
   always_comb begin
     a_pos_c = ja_vaddr_q[0] + 32'(64'(next_idx_q) * 64'(ja_info_q[0][15:0]));
@@ -1499,18 +1500,18 @@ module gpu_raster #(
     logic signed [63:0] mxx;
     logic signed [63:0] mny;
     logic signed [63:0] mxy;
-    mnx = 64'($signed(vx_q[0]));
-    mxx = 64'($signed(vx_q[0]));
-    mny = 64'($signed(vy_q[0]));
-    mxy = 64'($signed(vy_q[0]));
-    if (64'($signed(vx_q[1])) < mnx) mnx = 64'($signed(vx_q[1]));
-    if (64'($signed(vx_q[1])) > mxx) mxx = 64'($signed(vx_q[1]));
-    if (64'($signed(vy_q[1])) < mny) mny = 64'($signed(vy_q[1]));
-    if (64'($signed(vy_q[1])) > mxy) mxy = 64'($signed(vy_q[1]));
-    if (64'($signed(vx_q[2])) < mnx) mnx = 64'($signed(vx_q[2]));
-    if (64'($signed(vx_q[2])) > mxx) mxx = 64'($signed(vx_q[2]));
-    if (64'($signed(vy_q[2])) < mny) mny = 64'($signed(vy_q[2]));
-    if (64'($signed(vy_q[2])) > mxy) mxy = 64'($signed(vy_q[2]));
+    mnx = $signed(vx_q[0]);
+    mxx = $signed(vx_q[0]);
+    mny = $signed(vy_q[0]);
+    mxy = $signed(vy_q[0]);
+    if ($signed(vx_q[1]) < mnx) mnx = $signed(vx_q[1]);
+    if ($signed(vx_q[1]) > mxx) mxx = $signed(vx_q[1]);
+    if ($signed(vy_q[1]) < mny) mny = $signed(vy_q[1]);
+    if ($signed(vy_q[1]) > mxy) mxy = $signed(vy_q[1]);
+    if ($signed(vx_q[2]) < mnx) mnx = $signed(vx_q[2]);
+    if ($signed(vx_q[2]) > mxx) mxx = $signed(vx_q[2]);
+    if ($signed(vy_q[2]) < mny) mny = $signed(vy_q[2]);
+    if ($signed(vy_q[2]) > mxy) mxy = $signed(vy_q[2]);
     mnx = mnx >>> 16;
     mxx = mxx >>> 16;
     mny = mny >>> 16;
@@ -1520,13 +1521,13 @@ module gpu_raster #(
     if (mny < 64'sd0) mny = 64'sd0;
     if (mxy > HMAX) mxy = HMAX;
     if (scissor_test_q) begin
-      if (mnx < 64'($signed(sc_x_q))) mnx = 64'($signed(sc_x_q));
-      if (mxx > 64'($signed(sc_x_q + sc_w_q)) - 64'sd1) begin
-        mxx = 64'($signed(sc_x_q + sc_w_q)) - 64'sd1;
+      if (mnx < $signed(sc_x_q)) mnx = $signed(sc_x_q);
+      if (mxx > $signed(sc_x_q + sc_w_q) - 64'sd1) begin
+        mxx = $signed(sc_x_q + sc_w_q) - 64'sd1;
       end
-      if (mny < 64'($signed(sc_y_q))) mny = 64'($signed(sc_y_q));
-      if (mxy > 64'($signed(sc_y_q + sc_h_q)) - 64'sd1) begin
-        mxy = 64'($signed(sc_y_q + sc_h_q)) - 64'sd1;
+      if (mny < $signed(sc_y_q)) mny = $signed(sc_y_q);
+      if (mxy > $signed(sc_y_q + sc_h_q) - 64'sd1) begin
+        mxy = $signed(sc_y_q + sc_h_q) - 64'sd1;
       end
     end
     bx0_c = mnx;
